@@ -1,5 +1,7 @@
-const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
-const UPLOADS = process.env.NEXT_PUBLIC_UPLOADS_URL || `${API}/uploads`;
+import { BASE_URL } from "@/utils/apiconstant";
+
+const API = BASE_URL || 'http://localhost:5000/api';
+const UPLOADS = `${API}/uploads`;
 
 async function parse(res, fallback) {
   const json = await res.json().catch(() => ({}));
@@ -14,12 +16,21 @@ export async function fetchInvoice(orderId, signal) {
 }
 
 // All saved invoices (search by customer name, order id or invoice no)
-export async function listInvoices(q = '', signal) {
-  const res = await fetch(`${API}/invoices?q=${encodeURIComponent(q)}`, { signal, cache: 'no-store' });
+export async function listInvoices(searchOrSignal = '', signal) {
+  // Support both old and new function calls
+  const abortSignal =
+    searchOrSignal instanceof AbortSignal
+      ? searchOrSignal
+      : signal;
+
+  const res = await fetch(`${API}/invoices`, {
+    method: 'GET',
+    signal: abortSignal,
+    cache: 'no-store',
+  });
+
   return parse(res, 'Could not load invoices.');
 }
-export const fetchInvoices = listInvoices;
-
 // Create the invoice record (no image yet). The image is attached later by saveInvoiceImage.
 export async function createInvoice(orderId) {
   const res = await fetch(`${API}/invoices/order/${orderId}/image`, {
