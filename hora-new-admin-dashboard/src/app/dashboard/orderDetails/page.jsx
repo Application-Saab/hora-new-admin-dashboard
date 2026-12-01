@@ -1139,7 +1139,7 @@ useEffect(() => {
                       <option value="notPaid">Pending</option>
                       <option value="pending">Pending + Not Acc.</option>
                       <option value="paid">Paid</option>
-                      <option value="lostOrders">Lost Orders</option>
+                      <option value="lostOrders">Lost Orders (by Supp.)</option>
                     </select>
                   </span>
                 </th>
@@ -1159,6 +1159,15 @@ useEffect(() => {
                     >
                       <option value="">All</option>
                       <option value="pending">Pending</option>
+                      <option value="colorCorrectedPhotos">Pending (Color Corrected)</option>
+                      <option value="editedPhotos">Pending (Edited Photos)</option>
+                      <option value="teaser">Pending (Teaser)</option>
+                      <option value="editedVideos">Pending (Edited Video)</option>
+                      <option value="droneShoot">Pending (Drone Shoot)</option>
+                      <option value="editedReel">Pending (Edited Reel)</option>
+                      <option value="album">Pending (Album)</option>
+                      <option value="rawVideoClips">Pending (Raw Video Clips)</option>
+                      <option value="cinematicVideo">Pending (Cinematic Video)</option>
                       <option value="completed">Completed</option>
                     </select>
                   </span>
