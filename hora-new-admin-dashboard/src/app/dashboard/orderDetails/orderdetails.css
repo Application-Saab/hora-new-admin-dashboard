@@ -736,6 +736,27 @@ display: flex;
   border-radius: 5px;
   cursor: pointer;
 }
+
+.review-action-btn {
+  background: rgb(151, 83, 140);
+  color: #fff;
+  border: none;
+  border-radius: 5px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  margin-top: 8px;
+}
+
+.review-action-btn:hover {
+  background: #FD631F;
+}
+
+.review-action-btn:focus {
+  outline: none;
+}
+
 .drive-modal-overlay,
 .modal-overlay {
   position: fixed;

@@ -75,6 +75,10 @@ const [order, setOrder] = useState(null);
   const [showVerifyModal, setShowVerifyModal] = useState(false);
   const [showRawVideoClips, setShowRawVideoClips] = useState(false);
 
+  const [showReasonPopup, setShowReasonPopup] = useState(false);
+  const [selectedReasons, setSelectedReasons] = useState([]);
+  const [reasonNote, setReasonNote] = useState("");
+
   console.log(isSupplierAssigned);
 
    const [showChecklist, setShowChecklist] = useState(false);
@@ -278,6 +282,122 @@ const [order, setOrder] = useState(null);
 
   const cancelUpdate = () => {
     setShowPopup2(false);
+  };
+
+  const reviewReasons = [
+    {
+      value: "TIME_ISSUE",
+      label: "Time Issue - Late arrival or work is Not Completed According to the Time Specified by the Client."
+    },
+    {
+      value: "WRONG_MATERIAL",
+      label: "Wrong Material Issue - Using Wrong Material in Decoration or Material is not as per comments."
+    },
+    {
+      value: "POOR_MATERIAL_QUALITY",
+      label: "Poor Material Quality - Due to the use of poor quality Items and The Failure to use the correct Equipment."
+    },
+    {
+      value: "POOR_EXECUTION_QUALITY",
+      label: "Poor Execution Quality - The design is not produced as per agreed design on website or customisations."
+    },
+    {
+      value: "BEHAVIOUR_ISSUE",
+      label: "Behaviour Issue - If a Customer Finds your Behaviour Unsatisfactory."
+    },
+    {
+      value: "INTERNAL_TEAM_ISSUE",
+      label: "Internal Team Issue - CX team, Supply team miss Communication."
+    }
+  ];
+
+  const handleReasonChange = (value) => {
+    setSelectedReasons((prev) =>
+      prev.includes(value)
+        ? prev.filter((item) => item !== value)
+        : [...prev, value]
+    );
+  };
+
+  const openReviewPopup = (order) => {
+    setSelectedOrder(order);
+    setReviewValue(order.reviewStatus || "");
+
+    setSelectedReasons(
+      order.reviewReasons?.filter((reason) =>
+        reviewReasons.some((item) => item.value === reason)
+      ) || []
+    );
+
+    setReasonNote(
+      order.reviewReasons?.find(
+        (reason) =>
+          !reviewReasons.some((item) => item.value === reason)
+      ) || ""
+    );
+
+    setShowReviewModal(true);
+  };
+
+  const saveReviewReasons = async () => {
+    try {
+      const finalReasons = [
+        ...selectedReasons,
+        ...(reasonNote.trim() ? [reasonNote.trim()] : [])
+      ];
+
+      if (finalReasons.length === 0) {
+        alert("Please select a reason or enter additional reason");
+        return;
+      }
+
+      const response = await axios.post(
+        `${BASE_URL}${ORDER_EDIT}`,
+        {
+          _id: selectedOrder._id,
+          reviewReasons: finalReasons
+        }
+      );
+
+      if (response.data.status === 200) {
+        alert("Review reasons saved successfully");
+        setShowReasonPopup(false);
+        setSelectedReasons([]);
+        setReasonNote("");
+        setRefetchData((prev) => !prev);
+      }
+
+    } catch (error) {
+      console.error("Error saving review reasons:", error);
+      alert("Failed to save review reasons");
+    }
+  };
+
+
+  const saveCombinedReview = async () => {
+    try {
+      const finalReasons = [
+        ...selectedReasons,
+        ...(reasonNote.trim() ? [reasonNote.trim()] : [])
+      ];
+
+      const response = await axios.post(`${BASE_URL}${ORDER_EDIT}`, {
+        _id: selectedOrder._id,
+        reviewStatus: reviewValue,
+        reviewReasons: finalReasons
+      });
+
+      if (response.data.status === 200) {
+        setShowReviewModal(false);
+        setReviewValue("");
+        setSelectedReasons([]);
+        setReasonNote("");
+        setRefetchData((prev) => !prev);
+      }
+    } catch (error) {
+      console.error("Error saving review:", error);
+      alert("Error saving review");
+    }
   };
 
   const updateOrderStatus = async (orderId, status) => {
@@ -1410,27 +1530,28 @@ useEffect(() => {
                           <li key={index}>{i}</li>
                         ))}
                       </ul>
-                    {order.reviewStatus === "positive" || order.reviewStatus === "negative" ? (
-                    <div
-                      style={{
-                      marginTop: "8px",
-                      fontWeight: "500",
-                      color: order.reviewStatus === "positive" ? "#16a34a" : "#dc2626",
-                      }}>
-                     {order.reviewStatus === "positive"
-                     ? "Reviewed → Positive"
-                     : "Reviewed → Negative"}
-                    </div>
-                   ) : (
-                   <button
-                    className="link-btns"
-                    onClick={() => {
-                    setSelectedOrder(order);
-                    setShowReviewModal(true);
-                  }}>
-                  Review
-                  </button>
-                )}
+                      {order.reviewStatus === "positive" || order.reviewStatus === "negative" ? (
+                        <div
+                          style={{
+                            marginTop: "8px",
+                            fontWeight: "500",
+                            color: order.reviewStatus === "positive" ? "#16a34a" : "#dc2626",
+                          }}
+                        >
+                          {order.reviewStatus === "positive"
+                            ? "Reviewed → Positive"
+                            : "Reviewed → Negative"}
+                        </div>
+                      ) : null}
+
+                      <button
+                        className="review-action-btn"
+                        onClick={() => openReviewPopup(order)}
+                      >
+                        {order.reviewStatus === "positive" || order.reviewStatus === "negative"
+                          ? "Edit Review"
+                          : "Review"}
+                      </button>
                     </td>
 
                     {/* <td style={{ width: "100px", paddingLeft: "16px" }}>
@@ -2585,71 +2706,77 @@ useEffect(() => {
 )}
 
 {/* Review Modal */}
-{showReviewModal && selectedOrder && (
-  <div className="review-modal-overlay">
-    <div className="review-modal-box">
-      <h3 className="review-title">Submit Review</h3>
+      <CommonPopup
+        isOpen={showReviewModal}
+        onClose={() => setShowReviewModal(false)}
+        heading="Submit Review"
+        buttonText="Save"
+        disabled={!reviewValue}
+        mainButtonAction={saveCombinedReview}
+        popupBody={
+          <div style={{ textAlign: "left" }}>
 
-      <div className="review-options">
-        <label className="review-radio-label">
-          <input
-            type="radio"
-            name="review"
-            value="positive"
-            checked={reviewValue === "positive"}
-            onChange={(e) => setReviewValue(e.target.value)}
-          />
-          <span>Positive</span>
-        </label>
+            {/* Positive / Negative */}
+            <div style={{ display: "flex", gap: "20px", marginBottom: "20px" }}>
+              <label>
+                <input
+                  type="radio"
+                  name="review"
+                  value="positive"
+                  checked={reviewValue === "positive"}
+                  onChange={(e) => setReviewValue(e.target.value)}
+                />
+                Positive
+              </label>
 
-        <label className="review-radio-label">
-          <input
-            type="radio"
-            name="review"
-            value="negative"
-            checked={reviewValue === "negative"}
-            onChange={(e) => setReviewValue(e.target.value)}
-          />
-          <span>Negative</span>
-        </label>
-      </div>
+              <label>
+                <input
+                  type="radio"
+                  name="review"
+                  value="negative"
+                  checked={reviewValue === "negative"}
+                  onChange={(e) => setReviewValue(e.target.value)}
+                />
+                Negative
+              </label>
+            </div>
 
-      <div className="review-actions">
-        <button
-          className="review-cancel-btn"
-          onClick={() => {
-            setShowReviewModal(false);
-            setReviewValue("");
-          }}
-        >
-          Cancel
-        </button>
+            {/* Reason Checkboxes */}
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <h4 style={{margin:"0px"}}>Reason for Review</h4>
+              {reviewReasons.map((reason) => (
+                <label
+                  key={reason.value}
+                  style={{ display: "flex", gap: "10px", alignItems: "flex-start" }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedReasons.includes(reason.value)}
+                    onChange={() => handleReasonChange(reason.value)}
+                  />
+                  <span>{reason.label}</span>
+                </label>
+              ))}
+            </div>
 
-        <button
-          className={`review-save-btn ${!reviewValue ? "disabled" : ""}`}
-          disabled={!reviewValue}
-          onClick={async () => {
-            try {
-              await axios.post(`${BASE_URL}${ORDER_EDIT}`, {
-                _id: selectedOrder._id,
-                reviewStatus: reviewValue,
-              });
-
-              setShowReviewModal(false);
-              setReviewValue("");
-              fetchOrders();
-            } catch (err) {
-              console.error(err);
-              alert("Error saving review");
-            }
-          }}
-        >
-          Save
-        </button>
-      </div>
-    </div>
-  </div>
-)}
+            {/* Additional Reason */}
+            <textarea
+              value={reasonNote}
+              onChange={(e) => setReasonNote(e.target.value)}
+              placeholder="Enter additional reason (optional)"
+              rows={4}
+              style={{
+                width: "100%",
+                marginTop: "18px",
+                padding: "10px",
+                border: "1px solid #ccc",
+                borderRadius: "6px",
+                boxSizing: "border-box"
+              }}
+            />
+          </div>
+        }
+      />
       <CommonPopup
         isOpen={showPreAssginedPopup}
         onClose={() => {
@@ -2779,6 +2906,47 @@ useEffect(() => {
               );
             })}
 
+          </div>
+        }
+      />
+
+
+      <CommonPopup
+        isOpen={showReasonPopup}
+        onClose={() => setShowReasonPopup(false)}
+        heading="Add Review Reason"
+        buttonText="Save Reason"
+        mainButtonAction={saveReviewReasons}
+        popupBody={
+          <div style={{ textAlign: "left" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              {reviewReasons.map((reason) => (
+                <label key={reason.value}>
+                  <input
+                    type="checkbox"
+                    checked={selectedReasons.includes(reason.value)}
+                    onChange={() => handleReasonChange(reason.value)}
+                  />
+                  <span>{reason.label}</span>
+                </label>
+              ))}
+            </div>
+
+            <textarea
+              value={reasonNote}
+              onChange={(e) => setReasonNote(e.target.value)}
+              placeholder="Enter additional reason (optional)"
+              rows={4}
+              style={{
+                width: "100%",
+                marginTop: "18px",
+                padding: "10px",
+                border: "1px solid #ccc",
+                borderRadius: "6px",
+                resize: "vertical",
+                boxSizing: "border-box"
+              }}
+            />
           </div>
         }
       />
