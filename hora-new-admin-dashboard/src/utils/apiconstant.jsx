@@ -83,3 +83,7 @@ export const EDIT_THEME = "/api/photography-theme/edit"
 // SnapCapsule Tracking page. Override with NEXT_PUBLIC_SNAP_CAPSULE_API_URL
 // when building, e.g. http://localhost:5000 for local testing.
 export const SNAP_CAPSULE_API_URL = (process.env.NEXT_PUBLIC_SNAP_CAPSULE_API_URL || "https://thesnapcapsule.com").replace(/\/+$/, "");
+export const GET_TEMPLATES_BY_ID = "/api/photo/templates";
+export const UPLOAD_TEMPLATE_ENDPOINT = "/api/photo/upload-template";
+export const UPDATE_TEMPLATE_ENDPOINT = "/api/photo/update-template";
+export const TEMPLATE_ASSESTS_URL_BASE = `${BASE_URL}/api/template-assets/templates`;

@@ -8,23 +8,24 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  BASE_URL,
+  IMAGE_BASE_URL,
+  GET_TEMPLATES_BY_ID,
+  UPLOAD_TEMPLATE_ENDPOINT,
+  UPDATE_TEMPLATE_ENDPOINT,
+  TEMPLATE_ASSESTS_URL_BASE,
+} from "@/utils/apiconstant";
 import "./TemplateBuilder.css";
 
-/*
-  TemplateBuilder.jsx
-
-  - Text elements AUTO-FIT their content: the border/box is exactly as big as
-    the text (width: max-content). Short name = small border, long name = bigger
-    border. "Max width (%)" is only a LIMIT after which the text wraps.
-  - All px values in cssCode use var(--s) so they scale with the renderer.
-  - Elements can never go outside the template (constrainEl).
-  - Google Fonts are loaded into the preview via <link> tags.
-  - Existing nested multipart FormData backend structure is preserved.
-*/
-
-const BASE_URL = "http://localhost:5000";
-const UPLOAD_URL = `${BASE_URL}/api/photo/upload-template`;
+const UPLOAD_URL = `${BASE_URL}${UPLOAD_TEMPLATE_ENDPOINT}`;
 const TOKEN_KEY = "token";
+
+const BG_BASE_URL = "";
+
+const TEMPLATE_URL = `${BASE_URL}${GET_TEMPLATES_BY_ID}`; 
+const UPDATE_URL = `${BASE_URL}${UPDATE_TEMPLATE_ENDPOINT}`;
 
 const useIsoLayoutEffect =
   typeof window !== "undefined" ? useLayoutEffect : useEffect;
@@ -68,33 +69,39 @@ const numeric = (value, fallback = 0) =>
   - hero: fixed w/h box, rotation included.
   - text: no fixed height. `width` is only the MAX width in %.
 */
+const isBlank = (v) => v === "" || v === null || v === undefined;
+
 const constrainEl = (key, el, W, H) => {
   const out = { ...el };
 
+  // Blank fields stay blank (edit mode must show only what was really saved).
+  // The math below uses fallbacks only to compute limits, never to fill blank fields.
   if (key === "hero") {
     const rad = (numeric(el.rotate, 0) * Math.PI) / 180;
     const cos = Math.abs(Math.cos(rad));
     const sin = Math.abs(Math.sin(rad));
 
-    out.w = clamp(numeric(el.w, 120), 10, W);
-    out.h = clamp(numeric(el.h, 120), 10, H);
+    const w = clamp(numeric(el.w, 120), 10, W);
+    const h = clamp(numeric(el.h, 120), 10, H);
+    if (!isBlank(el.w)) out.w = w;
+    if (!isBlank(el.h)) out.h = h;
 
-    const bw = out.w * cos + out.h * sin;
-    const bh = out.w * sin + out.h * cos;
+    const bw = w * cos + h * sin;
+    const bh = w * sin + h * cos;
 
     const maxLeft = Math.max(0, (W - bw) / 2);
-    out.left = round1(clamp(numeric(el.left, 0), -maxLeft, maxLeft));
+    if (!isBlank(el.left)) out.left = round1(clamp(numeric(el.left, 0), -maxLeft, maxLeft));
 
-    const minTop = (bh - out.h) / 2;
-    const maxTop = Math.max(minTop, H - (out.h + bh) / 2);
-    out.top = round1(clamp(numeric(el.top, 0), minTop, maxTop));
+    const minTop = (bh - h) / 2;
+    const maxTop = Math.max(minTop, H - (h + bh) / 2);
+    if (!isBlank(el.top)) out.top = round1(clamp(numeric(el.top, 0), minTop, maxTop));
     return out;
   }
 
-  out.width = clamp(numeric(el.width, 80), 10, 100); // MAX width %
+  if (!isBlank(el.width)) out.width = clamp(numeric(el.width, 80), 10, 100); // MAX width %
   const maxLeft = W / 2;
-  out.left = round1(clamp(numeric(el.left, 0), -maxLeft, maxLeft));
-  out.top = round1(clamp(numeric(el.top, 0), 0, Math.max(0, H - 10)));
+  if (!isBlank(el.left)) out.left = round1(clamp(numeric(el.left, 0), -maxLeft, maxLeft));
+  if (!isBlank(el.top)) out.top = round1(clamp(numeric(el.top, 0), 0, Math.max(0, H - 10)));
   return out;
 };
 
@@ -144,6 +151,48 @@ const makeEls = () => ({
     width: 80,
     sample: "12 Park Street, Bhopal, Madhya Pradesh",
   },
+});
+
+// Edit mode starts from EMPTY values: only what was really saved gets filled in.
+const BLANK_TEXT = {
+  on: false,
+  color: "",
+  font: "",
+  weight: "",
+  italic: false,
+  letterSpacing: "",
+  lineHeight: "",
+  opacity: "",
+  shadow: false,
+  strokeWidth: "",
+  strokeColor: "",
+  rotate: "",
+  top: "",
+  left: "",
+  size: "",
+  width: "",
+  sample: "",
+  prefix: "",
+};
+
+const makeBlankEls = () => ({
+  name: { ...BLANK_TEXT },
+  name2: { ...BLANK_TEXT },
+  hero: {
+    on: false,
+    top: "",
+    left: "",
+    w: "",
+    h: "",
+    shape: "",
+    borderColor: "",
+    borderWidth: "",
+    opacity: "",
+    rotate: "",
+  },
+  date: { ...BLANK_TEXT },
+  time: { ...BLANK_TEXT },
+  address: { ...BLANK_TEXT },
 });
 
 const LABELS = {
@@ -285,9 +334,9 @@ const buildCss = (els) => {
       "padding: 0 calc(4px * var(--s, 1));",
       "box-sizing: border-box;",
       "text-align: center !important;",
-      `font-family: '${element.font}', cursive;`,
+      ...(element.font ? [`font-family: '${element.font}', cursive;`] : []),
       `font-weight: ${numeric(element.weight, 400)};`,
-      `color: ${element.color};`,
+      ...(element.color ? [`color: ${element.color};`] : []),
       `line-height: ${numeric(element.lineHeight, 1.2)};`,
       `opacity: ${numeric(element.opacity, 1)};`,
       "white-space: normal;",
@@ -311,12 +360,14 @@ const buildCss = (els) => {
     const radius =
       els.hero.shape === "circle" ? "50%" : els.hero.shape === "rounded" ? "16px" : "0";
 
+    // Centered with plain `left` math (no translateX), so nothing else that sets
+    // `transform` on the photo box (drag / zoom) can push it off position.
+    const heroRotate = numeric(els.hero.rotate, 0);
     css.push(`.template-image-wrapper {
   position: absolute;
-  left: calc(50% + ${sc(numeric(els.hero.left, 0))});
+  left: calc(50% + ${sc(numeric(els.hero.left, 0))} - ${sc(numeric(els.hero.w, 120) / 2)});
   right: auto;
-  margin: 0;
-  transform: translateX(-50%) rotate(${numeric(els.hero.rotate, 0)}deg);
+  margin: 0;${heroRotate ? `\n  transform: rotate(${heroRotate}deg);` : ""}
   transform-origin: center center;
   display: flex;
   align-items: center;
@@ -358,9 +409,7 @@ const buildCss = (els) => {
   opacity: ${numeric(els.date.opacity, 1)};
 }`);
     css.push(`.month, .day {
-  font-family: '${els.date.font}', cursive;
-  font-weight: ${numeric(els.date.weight, 400)};
-  color: ${els.date.color};${els.date.italic ? "\n  font-style: italic;" : ""}${
+  ${els.date.font ? `font-family: '${els.date.font}', cursive;\n  ` : ""}font-weight: ${numeric(els.date.weight, 400)};${els.date.color ? `\n  color: ${els.date.color};` : ""}${els.date.italic ? "\n  font-style: italic;" : ""}${
     numeric(els.date.letterSpacing, 0) ? `\n  letter-spacing: ${numeric(els.date.letterSpacing, 0)}em;` : ""
   }${buildTextShadow(els.date) ? `\n  text-shadow: ${buildTextShadow(els.date)};` : ""}
 }`);
@@ -682,12 +731,227 @@ const makeMeta = () => ({
   name2Limit: "21",
   addressLimit: "70",
   name2Case: "upper",
-  cropWidth: "4",
-  cropHeight: "3",
   isBgRemove: false,
 });
 
 const DEFAULT_SIZE = { w: 377, h: 416 };
+
+/* ------------------------------------------------------------------
+   EDIT MODE: rebuild builder state from a saved template.
+   Numbers come from configs.templateinfo; font / color / stroke / etc.
+   are read back out of the saved cssCode.
+------------------------------------------------------------------- */
+const WIDTH_FIELDS = {
+  name: "templateNameWidth",
+  name2: "templateName2Width",
+  date: "templateDateTimeWidth",
+  time: "templatedayWidth",
+  address: "templateAddressWidth",
+};
+
+const getRuleBlock = (css, selectorRegex) => {
+  const match = css.match(new RegExp(`${selectorRegex}\\s*\\{([^}]*)\\}`));
+  return match ? match[1] : "";
+};
+
+const getProp = (block, prop) => {
+  const match = block.match(new RegExp(`(?:^|[;\\s])${prop}\\s*:\\s*([^;]+);`));
+  return match ? match[1].replace(/\s*!important/, "").trim() : "";
+};
+
+const parseTextStyle = (block) => {
+  const out = {};
+  if (!block) return out;
+
+  const family = getProp(block, "font-family").match(/^['"]?([^'",]+)['"]?/);
+  if (family) out.font = family[1].trim();
+
+  const weight = parseFloat(getProp(block, "font-weight"));
+  if (Number.isFinite(weight)) out.weight = weight;
+
+  const color = getProp(block, "color");
+  if (color) out.color = color;
+
+  const lineHeight = parseFloat(getProp(block, "line-height"));
+  if (Number.isFinite(lineHeight)) out.lineHeight = lineHeight;
+
+  const opacity = parseFloat(getProp(block, "opacity"));
+  if (Number.isFinite(opacity)) out.opacity = opacity;
+
+  const spacing = parseFloat(getProp(block, "letter-spacing"));
+  if (Number.isFinite(spacing)) out.letterSpacing = spacing;
+
+  out.italic = /font-style:\s*italic/.test(block);
+
+  const shadowValue = getProp(block, "text-shadow");
+  out.shadow = shadowValue.includes("rgba(0,0,0,.35)");
+
+  const ring =
+    /calc\((-?[\d.]+)px \* var\(--s, 1\)\)\s+calc\((-?[\d.]+)px \* var\(--s, 1\)\)\s+0\s+(#[0-9a-fA-F]{3,8}|[a-zA-Z]+)/g;
+  let maxRadius = 0;
+  let strokeColor = "";
+  let hit;
+  while ((hit = ring.exec(shadowValue)) !== null) {
+    maxRadius = Math.max(maxRadius, Math.hypot(Number(hit[1]), Number(hit[2])));
+    if (!strokeColor) strokeColor = hit[3];
+  }
+  if (maxRadius > 0) out.strokeWidth = Math.round(maxRadius * 100) / 100;
+  if (strokeColor) out.strokeColor = strokeColor;
+
+  return out;
+};
+
+const configsToBuilderState = (template) => {
+  const cfg = template?.configs || {};
+  const info = cfg.templateinfo || {};
+  const css = cfg.cssCode || "";
+  const js = cfg.jsCode || "";
+  const num = (value, fallback) => (Number.isFinite(Number(value)) && value !== "" && value !== null && value !== undefined ? Number(value) : fallback);
+
+  const elements = makeBlankEls();
+
+  const textSelectors = {
+    name: "\\.name",
+    name2: "\\.name2",
+    time: "\\.time",
+    address: "\\.address",
+  };
+  const classChecks = {
+    name: 'class="name ',
+    name2: 'class="name2 ',
+    date: 'class="date-row',
+    time: 'class="time ',
+    address: 'class="address ',
+    hero: "template-image-wrapper",
+  };
+
+  Object.keys(elements).forEach((key) => {
+    elements[key].on = Boolean(js) && js.includes(classChecks[key]);
+  });
+
+  ["name", "name2", "date", "time", "address"].forEach((key) => {
+    const base = elements[key];
+    const patch = {
+      top: num(info[POSITION_FIELDS[key]], base.top),
+      left: num(info[LEFT_FIELDS[key]], base.left),
+      width: num(info[WIDTH_FIELDS[key]], base.width),
+      size: num(info[SIZE_FIELDS[key]], base.size),
+      rotate: num(info[ROTATE_FIELDS[key]], base.rotate),
+    };
+
+    if (key === "date") {
+      Object.assign(patch, parseTextStyle(getRuleBlock(css, "\\.month,\\s*\\.day")));
+      const rowBlock = getRuleBlock(css, "\\.date-row");
+      const rowLineHeight = parseFloat(getProp(rowBlock, "line-height"));
+      const rowOpacity = parseFloat(getProp(rowBlock, "opacity"));
+      if (Number.isFinite(rowLineHeight)) patch.lineHeight = rowLineHeight;
+      if (Number.isFinite(rowOpacity)) patch.opacity = rowOpacity;
+    } else {
+      Object.assign(patch, parseTextStyle(getRuleBlock(css, textSelectors[key])));
+    }
+
+    if (key === "time") {
+      const prefix = js.match(/data-field="time"[^>]*>([^{<]*)\{\{time\}\}/);
+      if (prefix) patch.prefix = prefix[1];
+    }
+
+    elements[key] = { ...base, ...patch };
+  });
+
+  const heroBlock = getRuleBlock(css, "\\.template-image-wrapper");
+  const heroPatch = {
+    top: num(info.templateCirclePosition, elements.hero.top),
+    left: num(info.templateCircleLeft, elements.hero.left),
+    w: num(info.templateCircleWidth, elements.hero.w),
+    h: num(info.templateCircleHeight, elements.hero.h),
+    rotate: num(info.templateCircleRotate, elements.hero.rotate),
+  };
+  const radius = getProp(heroBlock, "border-radius");
+  heroPatch.shape = !radius ? "" : radius.includes("50%") ? "circle" : radius !== "0" ? "rounded" : "square";
+  const border = getProp(heroBlock, "border").match(/([\d.]+)px\s+solid\s+(\S+)/);
+  if (border) {
+    heroPatch.borderWidth = Number(border[1]);
+    heroPatch.borderColor = border[2];
+  } else if (cfg.borderColor) {
+    heroPatch.borderColor = cfg.borderColor;
+  }
+  const heroOpacity = parseFloat(getProp(heroBlock, "opacity"));
+  if (Number.isFinite(heroOpacity)) heroPatch.opacity = heroOpacity;
+  elements.hero = { ...elements.hero, ...heroPatch };
+
+  const categoryName =
+    typeof template.category === "string"
+      ? template.category
+      : template.category?.name || template.categoryName || "";
+
+  const str = (v) => (v === undefined || v === null ? "" : String(v));
+  const meta = {
+    category: categoryName,
+    templateName: "",
+    dateFormatCase: str(cfg.dateFormatCase),
+    nameCase: str(cfg.nameCase),
+    name2Case: str(cfg.name2Case),
+    addressCase: str(cfg.addressCase),
+    monthCase: str(cfg.monthCase),
+    nameLimit: str(cfg.charLimits?.name),
+    name2Limit: str(cfg.charLimits?.name2),
+    addressLimit: str(cfg.charLimits?.address),
+    isBgRemove: cfg.isBgRemove === true || cfg.isBgRemove === "true",
+  };
+
+  const bgImageName = cfg.bgImageName || template.bgImageName || "";
+
+  // 1) EXACT same URL the renderer uses: `${TEMPLATE_ASSESTS_URL_BASE}/${bgImageName}`
+  // 2) backend sent backgroundUrl (renderer also uses it for the css url())
+  // 3) a few fallbacks. The preview <img> moves to the next one on error.
+  const backgroundCandidates = [];
+  if (bgImageName) {
+    backgroundCandidates.push(
+      `${TEMPLATE_ASSESTS_URL_BASE}/${bgImageName}`,
+      `${IMAGE_BASE_URL}/templates/${bgImageName}`
+    );
+  }
+  if (typeof template.backgroundUrl === "string" && template.backgroundUrl) {
+    backgroundCandidates.push(template.backgroundUrl);
+  }
+  if (bgImageName) {
+    if (BG_BASE_URL) {
+      backgroundCandidates.push(`${BG_BASE_URL.replace(/\/+$/, "")}/${bgImageName}`);
+    }
+    // The template's preview (webpUrl) is on S3, the background is most likely beside it
+    if (typeof template.webpUrl === "string" && /^https?:\/\//.test(template.webpUrl)) {
+      try {
+        const u = new URL(template.webpUrl);
+        const dir = template.webpUrl.slice(0, template.webpUrl.lastIndexOf("/"));
+        backgroundCandidates.push(
+          `${u.origin}/templates/${bgImageName}`,
+          `${dir}/${bgImageName}`,
+          `${u.origin}/${bgImageName}`
+        );
+      } catch {
+        /* ignore bad url */
+      }
+    }
+    backgroundCandidates.push(
+      `${BASE_URL}/uploads/templates/${bgImageName}`,
+      `${BASE_URL}/templates/${bgImageName}`,
+      `${BASE_URL}/uploads/${bgImageName}`
+    );
+  }
+  console.log("[edit] TEMPLATE_ASSESTS_URL_BASE =", TEMPLATE_ASSESTS_URL_BASE);
+  console.log("[edit] bgImageName:", bgImageName, "| candidates:", backgroundCandidates);
+
+  return {
+    meta,
+    elements,
+    size: {
+      w: num(info.templateWidth, ""),
+      h: num(info.templateHeight, ""),
+    },
+    bgImageName,
+    backgroundCandidates: [...new Set(backgroundCandidates)],
+  };
+};
 
 export default function TemplateBuilder() {
   const [meta, setMeta] = useState(makeMeta);
@@ -702,7 +966,16 @@ export default function TemplateBuilder() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [boxes, setBoxes] = useState({}); // real rendered size of text elements
-  const [fileKey, setFileKey] = useState(0); // changing this clears the file inputs
+  const [fileKey, setFileKey] = useState(0); // changing this clears the file input
+  const router = useRouter();
+  const pathname = usePathname() || "";
+  const listRoute = pathname.replace(/\/+$/, "").replace(/\/template-builder$/, "") || "/";
+  const [editId, setEditId] = useState(""); // set when opened as ?edit=<templateId>
+  const [loadingTemplate, setLoadingTemplate] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [existingBgName, setExistingBgName] = useState("");
+  const [bgCandidates, setBgCandidates] = useState([]); // fallback bg URLs (edit mode)
+  const bgTriedRef = useRef([]); // bg URLs that already failed
   const stageRef = useRef(null);
   const dragRef = useRef(null);
 
@@ -715,9 +988,57 @@ export default function TemplateBuilder() {
 
   useEffect(() => {
     return () => {
-      if (backgroundUrl) URL.revokeObjectURL(backgroundUrl);
+      if (backgroundUrl && backgroundUrl.startsWith("blob:")) URL.revokeObjectURL(backgroundUrl);
     };
   }, [backgroundUrl]);
+
+  // Edit mode: /template-builder?edit=<templateId> loads that template into the builder
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const id = new URLSearchParams(window.location.search).get("edit");
+    if (!id) return undefined;
+
+    let active = true;
+    setEditId(id);
+    setLoadingTemplate(true);
+
+    (async () => {
+      try {
+        const url = `${TEMPLATE_URL}/${id}`;
+        const res = await fetch(url);
+        const json = await res.json().catch(() => ({}));
+        console.log("[edit] GET", url, res.status, json);
+        if (!active) return;
+
+        const template =
+          json.template || json.data?.template || json.data || (json.configs ? json : null);
+        if (!res.ok || !template || !template.configs) {
+          throw new Error(json.message || `Template nahi mila (status ${res.status})`);
+        }
+
+        const state = configsToBuilderState(template);
+        console.log("[edit] parsed state", state);
+        setLoadError("");
+        setMeta(state.meta);
+        setSize(state.size);
+        setElements(state.elements);
+        setExistingBgName(state.bgImageName);
+        bgTriedRef.current = [];
+        setBackgroundUrl(state.backgroundCandidates[0] || "");
+        setBgCandidates(state.backgroundCandidates.slice(1));
+        setSelected("name");
+      } catch (error) {
+        console.error("[edit] load failed:", error);
+        if (active) setLoadError(`Template load nahi hua: ${error.message}`);
+      } finally {
+        if (active) setLoadingTemplate(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const W = numeric(size.w, 377);
   const H = numeric(size.h, 416);
@@ -781,9 +1102,12 @@ export default function TemplateBuilder() {
     if (!file) return;
 
     setBackgroundFile(file);
+    setBgCandidates([]);
+    setLoadError("");
     const objectUrl = URL.createObjectURL(file);
     setBackgroundUrl(objectUrl);
 
+    // Template size follows the real image size
     const image = new window.Image();
     image.onload = () => {
       if (image.naturalWidth && image.naturalHeight) {
@@ -809,9 +1133,9 @@ export default function TemplateBuilder() {
       imgCirclePosition: scale * numeric(safeElements.hero.top, 0),
       imgCircleWidth: scale * numeric(safeElements.hero.w, 0),
       imgCircleHeight: scale * numeric(safeElements.hero.h, 0),
-      name: applyCase(safeElements.name.sample, meta.nameCase).slice(0, Number(meta.nameLimit) || 99),
-      name2: applyCase(safeElements.name2.sample, meta.name2Case).slice(0, Number(meta.name2Limit) || 99),
-      address: applyCase(safeElements.address.sample, meta.addressCase).slice(0, Number(meta.addressLimit) || 99),
+      name: applyCase(safeElements.name.sample || "Name", meta.nameCase).slice(0, Number(meta.nameLimit) || 99),
+      name2: applyCase(safeElements.name2.sample || "Name 2", meta.name2Case).slice(0, Number(meta.name2Limit) || 99),
+      address: applyCase(safeElements.address.sample || "Address", meta.addressCase).slice(0, Number(meta.addressLimit) || 99),
       time: "07:30 PM",
       day: "12",
       month: applyCase("June", meta.monthCase),
@@ -975,57 +1299,65 @@ export default function TemplateBuilder() {
     dragRef.current = null;
   };
 
+  // Edit mode: a blank field is NOT sent, so nothing invented overwrites the saved data.
+  const ti = (key, prop, fallback) =>
+    editId && isBlank(elements[key]?.[prop])
+      ? undefined
+      : numeric(safeElements[key][prop], fallback);
+  const lim = (value, fallback) =>
+    editId && isBlank(value) ? undefined : Number(value) || fallback;
+
   const configs = useMemo(
     () => ({
       fontUrls: [JSON.stringify(fontUrls)],
       cssCode,
       jsCode,
-      bgImageName: backgroundFile?.name || "",
+      bgImageName: backgroundFile?.name || existingBgName || "",
       charLimits: {
-        name: Number(meta.nameLimit) || 21,
-        name2: Number(meta.name2Limit) || 21,
-        address: Number(meta.addressLimit) || 70,
+        name: lim(meta.nameLimit, 21),
+        name2: lim(meta.name2Limit, 21),
+        address: lim(meta.addressLimit, 70),
       },
-      dateFormatCase: Number(meta.dateFormatCase) || 1,
+      dateFormatCase: lim(meta.dateFormatCase, 1),
       templateinfo: {
         templateWidth: W,
         templateHeight: H,
 
-        templateNameSize: numeric(safeElements.name.size, 35),
-        templateNameWidth: numeric(safeElements.name.width, 80),
-        templateNamePosition: numeric(safeElements.name.top, 0),
-        templateNameLeft: numeric(safeElements.name.left, 0),
-        templateNameRotate: numeric(safeElements.name.rotate, 0),
+        templateNameSize: ti("name", "size", 35),
+        templateNameWidth: ti("name", "width", 80),
+        templateNamePosition: ti("name", "top", 0),
+        templateNameLeft: ti("name", "left", 0),
+        templateNameRotate: ti("name", "rotate", 0),
 
-        templateName2Size: numeric(safeElements.name2.size, 25),
-        templateName2Width: numeric(safeElements.name2.width, 80),
-        templateName2Position: numeric(safeElements.name2.top, 0),
-        templateName2Left: numeric(safeElements.name2.left, 0),
-        templateName2Rotate: numeric(safeElements.name2.rotate, 0),
+        templateName2Size: ti("name2", "size", 25),
+        templateName2Width: ti("name2", "width", 80),
+        templateName2Position: ti("name2", "top", 0),
+        templateName2Left: ti("name2", "left", 0),
+        templateName2Rotate: ti("name2", "rotate", 0),
 
-        templateDateTimeSize: numeric(safeElements.date.size, 20),
-        templateDateTimeWidth: numeric(safeElements.date.width, 80),
-        templateDateTimePosition: numeric(safeElements.date.top, 0),
-        templateDateTimeLeft: numeric(safeElements.date.left, 0),
-        templateDateTimeRotate: numeric(safeElements.date.rotate, 0),
+        templateDateTimeSize: ti("date", "size", 20),
+        templateDateTimeWidth: ti("date", "width", 80),
+        templateDateTimePosition: ti("date", "top", 0),
+        templateDateTimeLeft: ti("date", "left", 0),
+        templateDateTimeRotate: ti("date", "rotate", 0),
 
-        templateAddressSize: numeric(safeElements.address.size, 12),
-        templateAddressWidth: numeric(safeElements.address.width, 80),
-        templateAddressPosition: numeric(safeElements.address.top, 0),
-        templateAddressLeft: numeric(safeElements.address.left, 0),
-        templateAddressRotate: numeric(safeElements.address.rotate, 0),
+        templateAddressSize: ti("address", "size", 12),
+        templateAddressWidth: ti("address", "width", 80),
+        templateAddressPosition: ti("address", "top", 0),
+        templateAddressLeft: ti("address", "left", 0),
+        templateAddressRotate: ti("address", "rotate", 0),
 
-        templatedayfontSize: numeric(safeElements.time.size, 30),
-        templatedayWidth: numeric(safeElements.time.width, 70),
-        templatedayposition: numeric(safeElements.time.top, 0),
-        templatedayLeft: numeric(safeElements.time.left, 0),
-        templatedayRotate: numeric(safeElements.time.rotate, 0),
+        templatedayfontSize: ti("time", "size", 30),
+        templatedayWidth: ti("time", "width", 70),
+        templatedayposition: ti("time", "top", 0),
+        templatedayLeft: ti("time", "left", 0),
+        templatedayRotate: ti("time", "rotate", 0),
 
-        templateCircleHeight: numeric(safeElements.hero.h, 120),
-        templateCirclePosition: numeric(safeElements.hero.top, 0),
-        templateCircleWidth: numeric(safeElements.hero.w, 120),
-        templateCircleLeft: numeric(safeElements.hero.left, 0),
-        templateCircleRotate: numeric(safeElements.hero.rotate, 0),
+        templateCircleHeight: ti("hero", "h", 120),
+        templateCirclePosition: ti("hero", "top", 0),
+        templateCircleWidth: ti("hero", "w", 120),
+        templateCircleLeft: ti("hero", "left", 0),
+        templateCircleRotate: ti("hero", "rotate", 0),
       },
       addressCase: meta.addressCase,
       monthCase: meta.monthCase,
@@ -1033,20 +1365,28 @@ export default function TemplateBuilder() {
       name2Case: meta.name2Case,
       borderColor: safeElements.hero.borderColor,
       heroImageConfig: {
-        cropRatio: {
-          width: Number(meta.cropWidth) || 4,
-          height: Number(meta.cropHeight) || 3,
-        },
+        // renderer reads cropShape === "round" for circle, otherwise treats it as rect
+        cropShape: safeElements.hero.shape === "circle" ? "round" : "rect",
+        // ratio always follows the real photo box, so the user photo is never stretched
+        cropRatio:
+          safeElements.hero.shape === "circle"
+            ? { width: 1, height: 1 }
+            : {
+                width: Math.max(1, Math.round(numeric(safeElements.hero.w, 120))),
+                height: Math.max(1, Math.round(numeric(safeElements.hero.h, 120))),
+              },
         cropSize: {
           height: numeric(safeElements.hero.h, 120),
           width: numeric(safeElements.hero.w, 120),
         },
       },
-      templateId: "",
+      templateId: editId || "",
       newConfigs: "{}",
-      ...(meta.isBgRemove ? { isBgRemove: "true" } : {}),
+      // Backend update only $sets keys that are sent. In edit mode an empty string is
+      // sent when the box is unchecked, otherwise the old "true" would stay forever.
+      ...(meta.isBgRemove ? { isBgRemove: "true" } : editId ? { isBgRemove: "" } : {}),
     }),
-    [fontUrls, cssCode, jsCode, backgroundFile, meta, W, H, safeElements]
+    [fontUrls, cssCode, jsCode, backgroundFile, existingBgName, editId, meta, W, H, safeElements, elements]
   );
 
   // Clear every input / selection back to defaults (used after a successful save)
@@ -1058,6 +1398,8 @@ export default function TemplateBuilder() {
     setBackgroundFile(null);
     setPreviewFile(null);
     setBackgroundUrl("");
+    setBgCandidates([]);
+    setExistingBgName("");
     setBoxes({});
     setFileKey((key) => key + 1);
   }, []);
@@ -1067,7 +1409,7 @@ export default function TemplateBuilder() {
       setMessage("Category zaroori hai.");
       return;
     }
-    if (!backgroundFile) {
+    if (!backgroundFile && !editId) {
       setMessage("Background image upload karo.");
       return;
     }
@@ -1084,17 +1426,21 @@ export default function TemplateBuilder() {
         appendNestedFormData(formData, key, value);
       });
 
+      // In edit mode both images are optional: not sent = old ones stay.
       const imageToPreview = previewFile || backgroundFile;
-      const safeName =
-        meta.templateName.trim().replace(/[^\w-]/g, "") ||
-        `${meta.category.trim().toLowerCase().replace(/\s+/g, "-")}-${Date.now()}`;
-      const extension = imageToPreview.name.match(/\.[a-z0-9]+$/i)?.[0] || ".webp";
+      if (imageToPreview) {
+        const safeName =
+          meta.templateName.trim().replace(/[^\w-]/g, "") ||
+          `${meta.category.trim().toLowerCase().replace(/\s+/g, "-")}-${Date.now()}`;
+        const extension = imageToPreview.name.match(/\.[a-z0-9]+$/i)?.[0] || ".webp";
+        formData.append("previewImage", imageToPreview, `${safeName}${extension}`);
+      }
+      if (backgroundFile) {
+        formData.append("bgImage", backgroundFile, backgroundFile.name);
+      }
 
-      formData.append("previewImage", imageToPreview, `${safeName}${extension}`);
-      formData.append("bgImage", backgroundFile, backgroundFile.name);
-
-      const response = await fetch(UPLOAD_URL, {
-        method: "POST",
+      const response = await fetch(editId ? `${UPDATE_URL}/${editId}` : UPLOAD_URL, {
+        method: editId ? "PUT" : "POST",
         headers: { Authorization: getToken() },
         body: formData,
       });
@@ -1103,8 +1449,13 @@ export default function TemplateBuilder() {
       if (!response.ok) throw new Error(result.message || `Server error (${response.status})`);
 
       console.log("Saved template response:", result);
-      resetAll();
-      setMessage("Template save ho gaya ✅");
+      if (editId) {
+        setMessage("Template update ho gaya ✅");
+        router.push(listRoute);
+      } else {
+        resetAll();
+        setMessage("Template save ho gaya ✅");
+      }
     } catch (error) {
       setMessage(`Save failed: ${error.message}`);
     } finally {
@@ -1120,6 +1471,21 @@ export default function TemplateBuilder() {
         <div className="tb-eyebrow">Template Studio</div>
         <h2 className="tb-title">Template Builder</h2>
         <p className="tb-subtitle">Edit template details and element fields from here.</p>
+        <div style={{ display: "flex", gap: 12, alignItems: "center", marginTop: 10, flexWrap: "wrap" }}>
+          <button type="button" className="tb-action-button" style={styles.button} onClick={() => router.push(listRoute)}>
+            ← All templates
+          </button>
+          {loadError && (
+            <span style={{ color: "#b42318", fontWeight: 700, fontSize: 13 }}>{loadError}</span>
+          )}
+          {editId && !loadError && (
+            <span className="tb-message">
+              {loadingTemplate
+                ? "Template load ho raha hai..."
+                : "Editing existing template — Update dabane par yahi template update hoga"}
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="tb-layout" style={styles.layout}>
@@ -1127,7 +1493,7 @@ export default function TemplateBuilder() {
           <section className="tb-panel" style={styles.panel}>
             <b>1. Template files and details</b>
             <div className="tb-form-stack">
-              <Field label="Background image (SVG / PNG / JPG)">
+              <Field label={editId ? "Background image (naya choose na karo to purani hi rahegi)" : "Background image (SVG / PNG / JPG)"}>
                 <input key={`bg-${fileKey}`} className="tb-field-input" type="file" accept="image/*" onChange={handleBackground} />
               </Field>
               <Field label="Preview image (optional)">
@@ -1190,14 +1556,26 @@ export default function TemplateBuilder() {
                 <PhotoEditor
                   element={selectedElement}
                   onChange={(patch) => updateElement("hero", patch)}
-                  onReset={() => updateElement("hero", makeEls().hero)}
+                  onReset={() =>
+                    updateElement(
+                      "hero",
+                      editId ? { ...makeBlankEls().hero, on: elements.hero.on } : makeEls().hero
+                    )
+                  }
                 />
               ) : (
                 <TextEditor
                   elementKey={selected}
                   element={selectedElement}
                   onChange={(patch) => updateElement(selected, patch)}
-                  onReset={() => updateElement(selected, makeEls()[selected])}
+                  onReset={() =>
+                    updateElement(
+                      selected,
+                      editId
+                        ? { ...makeBlankEls()[selected], on: elements[selected].on }
+                        : makeEls()[selected]
+                    )
+                  }
                 />
               )}
             </div>
@@ -1217,12 +1595,6 @@ export default function TemplateBuilder() {
               </Field>
               <Field label="Address character limit">
                 <input className="tb-field-input" type="text" inputMode="numeric" value={meta.addressLimit} onChange={(event) => updateMeta("addressLimit", event.target.value)} />
-              </Field>
-              <Field label="Photo crop ratio width">
-                <input className="tb-field-input" type="text" inputMode="numeric" value={meta.cropWidth} onChange={(event) => updateMeta("cropWidth", event.target.value)} />
-              </Field>
-              <Field label="Photo crop ratio height">
-                <input className="tb-field-input" type="text" inputMode="numeric" value={meta.cropHeight} onChange={(event) => updateMeta("cropHeight", event.target.value)} />
               </Field>
               {[
                 ["nameCase", "Name case"],
@@ -1260,8 +1632,8 @@ export default function TemplateBuilder() {
           </section>
 
           <div className="tb-save-row">
-            <button type="button" className="tb-save-button" onClick={handleSave} disabled={saving}>
-              {saving ? "Saving..." : "Save template"}
+            <button type="button" className="tb-save-button" onClick={handleSave} disabled={saving || loadingTemplate}>
+              {saving ? "Saving..." : editId ? "Update template" : "Save template"}
             </button>
             <button
               type="button"
@@ -1305,6 +1677,18 @@ export default function TemplateBuilder() {
                 src={backgroundUrl}
                 alt="Template background"
                 draggable={false}
+                onError={() => {
+                  if (backgroundUrl.startsWith("blob:")) return;
+                  bgTriedRef.current.push(backgroundUrl);
+                  if (bgCandidates.length) {
+                    setBackgroundUrl(bgCandidates[0]);
+                    setBgCandidates(bgCandidates.slice(1));
+                  } else {
+                    setLoadError(
+                      `Background image load nahi hui. Try kiye gaye URL: ${bgTriedRef.current.join("  |  ")}`
+                    );
+                  }
+                }}
                 style={{
                   position: "absolute",
                   inset: 0,
@@ -1457,6 +1841,9 @@ export default function TemplateBuilder() {
 
           <div className="tb-preview-size">
             Current template size: {W} × {H}px
+          </div>
+          <div className="tb-preview-size" style={{ wordBreak: "break-all" }}>
+            Background: {backgroundUrl || "none"}
           </div>
         </aside>
       </div>
