@@ -65,6 +65,7 @@ const [order, setOrder] = useState(null);
   const [vendorAmount, setVendorAmountInput] = useState("");
   const [orderId1, setOrderId] = useState("");
   const [emeregencyStatus, setEmeregencyStatus] = useState("");
+  const [selectedPhotographyLocation, setSelectedPhotographyLocation] = useState("");
   const [createdAtDate, setCreatedAtDate] = useState("");
   const [selectedDriveStatus, setSelectedDriveStatus] = useState("");
 
@@ -95,6 +96,7 @@ const [order, setOrder] = useState(null);
     selectedOfflineNum = "",
     createdAtDate = "",
     driveStatus = "",
+    selectedPhotographyLocation = "",
     // emergencyOrderStatus = "",
   ) => {
     // Handle orderType mapping
@@ -149,6 +151,9 @@ const [order, setOrder] = useState(null);
       createdAt: createdAtDate || "",
       driveLinkStatus: driveStatus || "",
       emergencyOrderStatus: emeregencyStatus || "",
+      photographyLocation: selectedPhotographyLocation
+        ? [selectedPhotographyLocation]
+        : [],
     };
 
     console.log(requestData);
@@ -201,7 +206,7 @@ const [order, setOrder] = useState(null);
       selectedPhoneNumber,
       createdAtDate,
       selectedDriveStatus,
-      emeregencyStatus,
+      selectedPhotographyLocation,
     );
   }, [
     currentPage,
@@ -216,6 +221,7 @@ const [order, setOrder] = useState(null);
     refetchData,
     selectedDriveStatus,
     emeregencyStatus,
+    selectedPhotographyLocation,
   ]);
 
   const getOrderStatus = (orderStatusValue) => {
@@ -1120,7 +1126,25 @@ useEffect(() => {
                   </select> */}
                 </th>
                 <th>Action</th>
-                 <th>Calling Status</th>
+                <th className="order-type-header">
+                  <span>Calling Status</span>
+                  <span>
+                    <select
+                      value={selectedPhotographyLocation}
+                      onChange={(e) => {
+                        setSelectedPhotographyLocation(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                      className="order-type-dropdown"
+                    >
+                      <option value="">All</option>
+                      <option value="Home">Home</option>
+                      <option value="Society Hall">Society Hall</option>
+                      <option value="Restaurant">Restaurant</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </span>
+                  </th>
                 <th>Rating</th>
                 <th>Extra Pay</th>
                 <th>Edit Order</th>
