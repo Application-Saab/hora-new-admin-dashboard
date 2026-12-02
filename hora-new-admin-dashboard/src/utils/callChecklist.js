@@ -83,6 +83,8 @@ export const DEFAULT_CHECKLIST = {
   rentalPolicy: {},
   itemsVerified: {},
   itemsVerifiedImages: {},
+  itemsUnverified: {},
+  itemsUnverifiedImages: {},
   lights: {},
   cakeTable: {},
   locationType: {},
