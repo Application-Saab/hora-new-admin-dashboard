@@ -87,3 +87,5 @@ export const GET_TEMPLATES_BY_ID = "/api/photo/templates";
 export const UPLOAD_TEMPLATE_ENDPOINT = "/api/photo/upload-template";
 export const UPDATE_TEMPLATE_ENDPOINT = "/api/photo/update-template";
 export const TEMPLATE_ASSESTS_URL_BASE = `${BASE_URL}/api/template-assets/templates`;
+export const GET_INVOICE_LIST = '/api/invoices';
+export const GET_INVOICE_BY_ORDER = '/api/invoices/order';

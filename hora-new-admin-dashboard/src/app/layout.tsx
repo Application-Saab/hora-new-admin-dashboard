@@ -30,7 +30,7 @@ import { GiFireworkRocket } from "react-icons/gi";
 import { BiErrorCircle } from "react-icons/bi";
 import { useRouter, usePathname } from "next/navigation";
 import { BASE_URL } from "@/utils/apiconstant";
-
+import { FaFileInvoice } from "react-icons/fa";
 //  MENU ITEMS WITH GROUPS
 const menuItems = [
   { label: "Dashboard", icon: <FaTachometerAlt />, url: "/dashboard" },
@@ -249,7 +249,11 @@ const menuItems = [
       },
     ],
   },
-
+  {
+    label: "Invoice",
+    icon: <FaFileInvoice />,
+    url: "/dashboard/invoice",
+  },
   {
     label: "Food & Chef For Party",
     icon: <FaUtensils />,
@@ -498,9 +502,8 @@ useEffect(() => {
         >
           {isLoggedIn && <Sidebar onLogout={handleLogout} />}
           <div
-            className={`main-content ${
-              pathname === "/dashboard-login" ? "loginPage" : ""
-            }`}
+            className={`main-content ${pathname === "/dashboard-login" ? "loginPage" : ""
+              }`}
           >
             {children}
           </div>
