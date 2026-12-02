@@ -1,6 +1,6 @@
 import { BASE_URL } from "@/utils/apiconstant";
 
-const API = BASE_URL || 'http://localhost:5000/api';
+const API = `${BASE_URL}/api` || 'https://horaservices.com/api';
 const UPLOADS = `${API}/uploads`;
 
 async function parse(res, fallback) {
