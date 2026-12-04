@@ -19,90 +19,192 @@ import {
 } from "@/utils/apiconstant";
 import "./TemplateBuilder.css";
 
+/* ------------------------------------------------------------------
+   Constants
+------------------------------------------------------------------- */
 const UPLOAD_URL = `${BASE_URL}${UPLOAD_TEMPLATE_ENDPOINT}`;
+const UPDATE_URL = `${BASE_URL}${UPDATE_TEMPLATE_ENDPOINT}`;
+const TEMPLATE_URL = `${BASE_URL}${GET_TEMPLATES_BY_ID}`;
 const TOKEN_KEY = "token";
-
 const BG_BASE_URL = "";
 
-const TEMPLATE_URL = `${BASE_URL}${GET_TEMPLATES_BY_ID}`; 
-const UPDATE_URL = `${BASE_URL}${UPDATE_TEMPLATE_ENDPOINT}`;
+const DEFAULT_SIZE = { w: 377, h: 416 };
+// Fallback only (when no border color is set yet). The real color is `configs.borderColor`.
+const DEFAULT_EDIT_BORDER_COLOR = "#e11d48";
 
-const useIsoLayoutEffect =
-  typeof window !== "undefined" ? useLayoutEffect : useEffect;
+const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 const getToken = () => {
   if (typeof window === "undefined") return "";
   return window.localStorage.getItem(TOKEN_KEY) || "";
 };
 
+/* ------------------------------------------------------------------
+   Date formats
+------------------------------------------------------------------- */
+function dateFormatter(dateString, caseNo) {
+  if (!dateString) return "";
+
+  const date = new Date(dateString);
+  const day = String(date.getDate()).padStart(2, "0");
+  const monthNum = String(date.getMonth() + 1).padStart(2, "0");
+  const year = date.getFullYear();
+  const month = (locale, style = "long") => date.toLocaleDateString(locale, { month: style });
+
+  switch (String(caseNo)) {
+    case "1": return `${month("en-US")} ${day}, ${year}`; // January 05, 2024
+    case "2": return `${day} ${month("en-GB")} ${year}`; // 05 January 2024
+    case "3": return `${day} ${month("en-GB")}`; // 05 January
+    case "4": return { full: `${day}.${monthNum}.${year}`, day, month: monthNum, year }; // 05.12.2024
+    case "5": return `${month("en-GB")} ${day}`; // January 05
+    case "6": return { day, month: month("en-GB"), year }; // long month, parts
+    case "7": return { day, month: month("en-GB", "short"), year }; // short month, parts
+    default: return "";
+  }
+}
+
+/*
+  Day / month / year as separate parts for EVERY format (used by "alag alag" mode).
+  Formats without a year (3, 5) give an empty year, so that element simply stays empty.
+*/
+function splitDateParts(dateString, caseNo) {
+  const date = new Date(dateString);
+  const day = String(date.getDate()).padStart(2, "0");
+  const monthLong = date.toLocaleDateString("en-GB", { month: "long" });
+  const year = String(date.getFullYear());
+
+  switch (String(caseNo)) {
+    case "3":
+    case "5": return { day, month: monthLong, year: "" };
+    case "4": return { day, month: String(date.getMonth() + 1).padStart(2, "0"), year };
+    case "7": return { day, month: date.toLocaleDateString("en-GB", { month: "short" }), year };
+    default: return { day, month: monthLong, year }; // 1, 2, 6
+  }
+}
+
+const DATE_FORMATS = [
+  { value: "1", label: "January 05, 2024" },
+  { value: "2", label: "05 January 2024" },
+  { value: "3", label: "05 January" },
+  { value: "4", label: "05.12.2024 (numeric month)" },
+  { value: "5", label: "January 05" },
+  { value: "6", label: "05 | January | 2024 (alag alag)" },
+  { value: "7", label: "05 | Jan | 2024 (short month)" },
+];
+
+// "Month / Date / Year alag alag" mode: day, month and year become three separate elements
+const SPLIT_KEYS = ["day", "month", "year"];
+
+/* ------------------------------------------------------------------
+   Small helpers
+------------------------------------------------------------------- */
+const isBlank = (v) => v === "" || v === null || v === undefined;
+const numeric = (value, fallback = 0) =>
+  isBlank(value) || !Number.isFinite(Number(value)) ? fallback : Number(value);
+const clamp = (value, min, max) =>
+  Math.max(min, Math.min(max, Number.isFinite(Number(value)) ? Number(value) : min));
+const round1 = (value) => Math.round(Number(value) * 10) / 10;
+
 const appendNestedFormData = (formData, key, value) => {
   if (value === undefined || value === null) return;
 
   if (Array.isArray(value)) {
-    value.forEach((item, index) => {
-      appendNestedFormData(formData, `${key}[${index}]`, item);
-    });
+    value.forEach((item, index) => appendNestedFormData(formData, `${key}[${index}]`, item));
     return;
   }
-
   if (typeof value === "object") {
-    Object.entries(value).forEach(([childKey, childValue]) => {
-      appendNestedFormData(formData, `${key}[${childKey}]`, childValue);
-    });
+    Object.entries(value).forEach(([childKey, childValue]) =>
+      appendNestedFormData(formData, `${key}[${childKey}]`, childValue)
+    );
     return;
   }
-
   formData.append(key, String(value));
 };
 
-const clamp = (value, min, max) =>
-  Math.max(min, Math.min(max, Number.isFinite(Number(value)) ? Number(value) : min));
+const applyCase = (value, mode) => {
+  const text = String(value || "");
+  if (mode === "upper") return text.toUpperCase();
+  if (mode === "lower") return text.toLowerCase();
+  if (mode === "title") return text.toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
+  return text;
+};
 
-const round1 = (value) => Math.round(Number(value) * 10) / 10;
-const numeric = (value, fallback = 0) =>
-  value === "" || value === null || value === undefined || !Number.isFinite(Number(value))
-    ? fallback
-    : Number(value);
+const fillTemplate = (template, data) =>
+  template
+    .replace(/{{#if (.*?)}}([\s\S]*?){{\/if}}/g, (_m, key, content) => (data[key.trim()] ? content : ""))
+    .replace(/{{(.*?)}}/g, (_m, key) => data[key.trim()] ?? "");
 
-/*
-  Keeps an element inside the template (W x H).
-  - hero: fixed w/h box, rotation included.
-  - text: no fixed height. `width` is only the MAX width in %.
-*/
-const isBlank = (v) => v === "" || v === null || v === undefined;
+const scopeCss = (css, scope) =>
+  css.replace(
+    /(^|\})\s*([^{}@][^{}]*)\{/g,
+    (_m, close, selector) =>
+      `${close}\n${selector
+        .split(",")
+        .map((part) => `${scope} ${part.trim()}`)
+        .join(", ")} {`
+  );
 
-const constrainEl = (key, el, W, H) => {
-  const out = { ...el };
+/* ------------------------------------------------------------------
+   Element definitions
+   FIELDS = names of the saved `templateinfo` keys for every element (one table, no repeats)
+------------------------------------------------------------------- */
+const TEXT_KEYS = ["name", "name2", "date", "day", "month", "year", "time", "address"];
 
-  // Blank fields stay blank (edit mode must show only what was really saved).
-  // The math below uses fallbacks only to compute limits, never to fill blank fields.
-  if (key === "hero") {
-    const rad = (numeric(el.rotate, 0) * Math.PI) / 180;
-    const cos = Math.abs(Math.cos(rad));
-    const sin = Math.abs(Math.sin(rad));
+const textFields = (prefix, size = "Size", pos = "Position") => ({
+  pos: prefix + pos,
+  size: prefix + size,
+  left: `${prefix}Left`,
+  rotate: `${prefix}Rotate`,
+  width: `${prefix}Width`,
+});
 
-    const w = clamp(numeric(el.w, 120), 10, W);
-    const h = clamp(numeric(el.h, 120), 10, H);
-    if (!isBlank(el.w)) out.w = w;
-    if (!isBlank(el.h)) out.h = h;
+const FIELDS = {
+  name: textFields("templateName"),
+  name2: textFields("templateName2"),
+  date: textFields("templateDateTime"),
+  day: textFields("templateDay"),
+  month: textFields("templateMonth"),
+  year: textFields("templateYear"),
+  time: textFields("templateday", "fontSize", "position"),
+  address: textFields("templateAddress"),
+  hero: { pos: "templateCirclePosition", left: "templateCircleLeft", rotate: "templateCircleRotate" },
+};
 
-    const bw = w * cos + h * sin;
-    const bh = w * sin + h * cos;
+// [default size, default max width] used only when saving a value that is not a number
+const TEXT_DEFAULTS = {
+  name: [35, 80],
+  name2: [25, 80],
+  date: [20, 80],
+  day: [20, 30],
+  month: [20, 40],
+  year: [20, 30],
+  time: [30, 70],
+  address: [12, 80],
+};
 
-    const maxLeft = Math.max(0, (W - bw) / 2);
-    if (!isBlank(el.left)) out.left = round1(clamp(numeric(el.left, 0), -maxLeft, maxLeft));
+const LABELS = {
+  name: "Name",
+  name2: "Second name",
+  hero: "Photo",
+  date: "Date",
+  day: "Date (day)",
+  month: "Month",
+  year: "Year",
+  time: "Time",
+  address: "Address",
+};
 
-    const minTop = (bh - h) / 2;
-    const maxTop = Math.max(minTop, H - (h + bh) / 2);
-    if (!isBlank(el.top)) out.top = round1(clamp(numeric(el.top, 0), minTop, maxTop));
-    return out;
-  }
-
-  if (!isBlank(el.width)) out.width = clamp(numeric(el.width, 80), 10, 100); // MAX width %
-  const maxLeft = W / 2;
-  if (!isBlank(el.left)) out.left = round1(clamp(numeric(el.left, 0), -maxLeft, maxLeft));
-  if (!isBlank(el.top)) out.top = round1(clamp(numeric(el.top, 0), 0, Math.max(0, H - 10)));
-  return out;
+// Selector used to measure the real rendered size of each text element in the preview
+const CLASS_MAP = {
+  name: ".name",
+  name2: ".name2",
+  date: ".date-row",
+  day: ".date-day",
+  month: ".date-month",
+  year: ".date-year",
+  time: ".time",
+  address: ".address",
+  hero: ".template-image-wrapper",
 };
 
 const PLACEHOLDER_IMG =
@@ -142,6 +244,10 @@ const makeEls = () => ({
     rotate: 0,
   },
   date: { ...DEFAULT_TEXT, top: 255, left: 0, size: 20, width: 80 },
+  // separate date parts (used only when "Month / Date / Year alag alag" is on)
+  day: { ...DEFAULT_TEXT, top: 255, left: 0, size: 20, width: 30 },
+  month: { ...DEFAULT_TEXT, top: 255, left: -75, size: 20, width: 40 },
+  year: { ...DEFAULT_TEXT, top: 255, left: 75, size: 20, width: 30 },
   time: { ...DEFAULT_TEXT, top: 348, left: 0, size: 30, width: 70, prefix: "AT " },
   address: {
     ...DEFAULT_TEXT,
@@ -175,83 +281,87 @@ const BLANK_TEXT = {
   prefix: "",
 };
 
-const makeBlankEls = () => ({
-  name: { ...BLANK_TEXT },
-  name2: { ...BLANK_TEXT },
-  hero: {
-    on: false,
-    top: "",
-    left: "",
-    w: "",
-    h: "",
-    shape: "",
-    borderColor: "",
-    borderWidth: "",
-    opacity: "",
-    rotate: "",
-  },
-  date: { ...BLANK_TEXT },
-  time: { ...BLANK_TEXT },
-  address: { ...BLANK_TEXT },
+const BLANK_HERO = {
+  on: false,
+  top: "",
+  left: "",
+  w: "",
+  h: "",
+  shape: "",
+  borderColor: "",
+  borderWidth: "",
+  opacity: "",
+  rotate: "",
+};
+
+const makeBlankEls = () => {
+  const out = { hero: { ...BLANK_HERO } };
+  TEXT_KEYS.forEach((key) => {
+    out[key] = { ...BLANK_TEXT };
+  });
+  return out;
+};
+
+const makeMeta = () => ({
+  category: "Birthday",
+  templateName: "",
+  dateFormatCase: "6",
+  dateSplit: false,
+  nameCase: "upper",
+  addressCase: "title",
+  monthCase: "upper",
+  nameLimit: "21",
+  name2Limit: "21",
+  addressLimit: "70",
+  name2Case: "upper",
+  isBgRemove: false,
 });
 
-const LABELS = {
-  name: "Name",
-  name2: "Second name",
-  hero: "Photo",
-  date: "Date",
-  time: "Time",
-  address: "Address",
+/*
+  Keeps an element inside the template (W x H).
+  - hero: fixed w/h box, rotation included.
+  - text: no fixed height. `width` is only the MAX width in %.
+  Blank fields stay blank (edit mode must show only what was really saved).
+*/
+const constrainEl = (key, el, W, H) => {
+  const out = { ...el };
+
+  if (key === "hero") {
+    const rad = (numeric(el.rotate, 0) * Math.PI) / 180;
+    const cos = Math.abs(Math.cos(rad));
+    const sin = Math.abs(Math.sin(rad));
+
+    const w = clamp(numeric(el.w, 120), 10, W);
+    const h = clamp(numeric(el.h, 120), 10, H);
+    if (!isBlank(el.w)) out.w = w;
+    if (!isBlank(el.h)) out.h = h;
+
+    const bw = w * cos + h * sin;
+    const bh = w * sin + h * cos;
+
+    const maxLeft = Math.max(0, (W - bw) / 2);
+    if (!isBlank(el.left)) out.left = round1(clamp(numeric(el.left, 0), -maxLeft, maxLeft));
+
+    const minTop = (bh - h) / 2;
+    const maxTop = Math.max(minTop, H - (h + bh) / 2);
+    if (!isBlank(el.top)) out.top = round1(clamp(numeric(el.top, 0), minTop, maxTop));
+    return out;
+  }
+
+  if (!isBlank(el.width)) out.width = clamp(numeric(el.width, 80), 10, 100);
+  const maxLeft = W / 2;
+  if (!isBlank(el.left)) out.left = round1(clamp(numeric(el.left, 0), -maxLeft, maxLeft));
+  if (!isBlank(el.top)) out.top = round1(clamp(numeric(el.top, 0), 0, Math.max(0, H - 10)));
+  return out;
 };
 
-const POSITION_FIELDS = {
-  name: "templateNamePosition",
-  name2: "templateName2Position",
-  date: "templateDateTimePosition",
-  time: "templatedayposition",
-  address: "templateAddressPosition",
-  hero: "templateCirclePosition",
-};
-
-const SIZE_FIELDS = {
-  name: "templateNameSize",
-  name2: "templateName2Size",
-  date: "templateDateTimeSize",
-  time: "templatedayfontSize",
-  address: "templateAddressSize",
-};
-
-const LEFT_FIELDS = {
-  name: "templateNameLeft",
-  name2: "templateName2Left",
-  date: "templateDateTimeLeft",
-  time: "templatedayLeft",
-  address: "templateAddressLeft",
-  hero: "templateCircleLeft",
-};
-
-const ROTATE_FIELDS = {
-  name: "templateNameRotate",
-  name2: "templateName2Rotate",
-  date: "templateDateTimeRotate",
-  time: "templatedayRotate",
-  address: "templateAddressRotate",
-  hero: "templateCircleRotate",
-};
-
-// Selector used to measure the real rendered size of each text element in the preview
-const CLASS_MAP = {
-  name: ".name",
-  name2: ".name2",
-  date: ".date-row",
-  time: ".time",
-  address: ".address",
-};
-
+/* ------------------------------------------------------------------
+   Fonts
+------------------------------------------------------------------- */
 const FONT_URLS = (els) => {
   const fonts = new Map();
 
-  ["name", "name2", "date", "time", "address"].forEach((key) => {
+  TEXT_KEYS.forEach((key) => {
     const element = els[key];
     if (!element.on || !element.font?.trim()) return;
     const font = element.font.trim();
@@ -269,6 +379,10 @@ const FONT_URLS = (els) => {
 
 // If the weighted URL fails, try the plain URL (default weight only)
 const plainFontUrl = (url) => url.replace(/:wght@[^&]*/, "");
+
+/* ------------------------------------------------------------------
+   CSS / HTML generators
+------------------------------------------------------------------- */
 
 /*
   Smooth rounded stroke using stacked text-shadows (no blur) in a ring.
@@ -288,9 +402,7 @@ const buildTextShadow = (element) => {
         const angle = (i / steps) * Math.PI * 2;
         const x = Math.round(Math.cos(angle) * radius * 100) / 100;
         const y = Math.round(Math.sin(angle) * radius * 100) / 100;
-        parts.push(
-          `calc(${x}px * var(--s, 1)) calc(${y}px * var(--s, 1)) 0 ${color}`
-        );
+        parts.push(`calc(${x}px * var(--s, 1)) calc(${y}px * var(--s, 1)) 0 ${color}`);
       }
     });
   }
@@ -299,10 +411,47 @@ const buildTextShadow = (element) => {
   return parts.join(", ");
 };
 
-const buildCss = (els) => {
-  // --s = scale (renderer / preview sets it). All px values scale with it.
-  const sc = (n) => `(${n}px * var(--s, 1))`;
+// --s = scale (renderer / preview sets it). All px values scale with it.
+const sc = (n) => `(${n}px * var(--s, 1))`;
 
+// Auto-fit box: box hugs the text. `width` = MAX width (%) before wrapping.
+// Element is centered on the template (50%) and shifted by `left`.
+const textCss = (className, element, withPos = false) => {
+  const maxWidth = clamp(numeric(element.width, 80), 10, 100);
+  const rules = [
+    "position: absolute;",
+    `left: calc(50% + ${sc(numeric(element.left, 0))}) !important;`,
+    "right: auto !important;",
+    "width: max-content !important;",
+    `max-width: ${maxWidth}% !important;`,
+    "height: auto !important;",
+    "margin: 0;",
+    "padding: 0 calc(4px * var(--s, 1));",
+    "box-sizing: border-box;",
+    "text-align: center !important;",
+    ...(element.font ? [`font-family: '${element.font}', cursive;`] : []),
+    `font-weight: ${numeric(element.weight, 400)};`,
+    ...(element.color ? [`color: ${element.color};`] : []),
+    `line-height: ${numeric(element.lineHeight, 1.2)};`,
+    `opacity: ${numeric(element.opacity, 1)};`,
+    "white-space: normal;",
+    "overflow-wrap: break-word;",
+  ];
+  if (withPos) {
+    // split date parts: top / font-size live in the CSS (no inline style / placeholders)
+    rules.push(`top: calc(${sc(numeric(element.top, 0))}) !important;`);
+    rules.push(`font-size: calc(${sc(numeric(element.size, 20))}) !important;`);
+  }
+  if (element.italic) rules.push("font-style: italic;");
+  if (numeric(element.letterSpacing, 0)) rules.push(`letter-spacing: ${numeric(element.letterSpacing, 0)}em;`);
+  const textShadow = buildTextShadow(element);
+  if (textShadow) rules.push(`text-shadow: ${textShadow};`);
+  rules.push(`transform: translateX(-50%) rotate(${numeric(element.rotate, 0)}deg);`);
+  rules.push("transform-origin: center center;");
+  return `.${className} {\n${rules.map((rule) => `  ${rule}`).join("\n")}\n}`;
+};
+
+const buildCss = (els) => {
   const css = [
     `.invite-wrapper {
   position: relative;
@@ -319,53 +468,19 @@ const buildCss = (els) => {
 }`,
   ];
 
-  // Auto-fit box: box hugs the text. `width` = MAX width (%) before wrapping.
-  // Element is centered on the template (50%) and shifted by `left`.
-  const textCss = (className, element) => {
-    const maxWidth = clamp(numeric(element.width, 80), 10, 100);
-    const rules = [
-      "position: absolute;",
-      `left: calc(50% + ${sc(numeric(element.left, 0))}) !important;`,
-      "right: auto !important;",
-      "width: max-content !important;",
-      `max-width: ${maxWidth}% !important;`,
-      "height: auto !important;",
-      "margin: 0;",
-      "padding: 0 calc(4px * var(--s, 1));",
-      "box-sizing: border-box;",
-      "text-align: center !important;",
-      ...(element.font ? [`font-family: '${element.font}', cursive;`] : []),
-      `font-weight: ${numeric(element.weight, 400)};`,
-      ...(element.color ? [`color: ${element.color};`] : []),
-      `line-height: ${numeric(element.lineHeight, 1.2)};`,
-      `opacity: ${numeric(element.opacity, 1)};`,
-      "white-space: normal;",
-      "overflow-wrap: break-word;",
-    ];
-    if (element.italic) rules.push("font-style: italic;");
-    if (numeric(element.letterSpacing, 0)) {
-      rules.push(`letter-spacing: ${numeric(element.letterSpacing, 0)}em;`);
-    }
-    const textShadow = buildTextShadow(element);
-    if (textShadow) rules.push(`text-shadow: ${textShadow};`);
-    rules.push(`transform: translateX(-50%) rotate(${numeric(element.rotate, 0)}deg);`);
-    rules.push("transform-origin: center center;");
-    return `.${className} {\n${rules.map((rule) => `  ${rule}`).join("\n")}\n}`;
-  };
-
   if (els.name.on) css.push(textCss("name", els.name));
   if (els.name2.on) css.push(textCss("name2", els.name2));
 
   if (els.hero.on) {
-    const radius =
-      els.hero.shape === "circle" ? "50%" : els.hero.shape === "rounded" ? "16px" : "0";
+    const { hero } = els;
+    const radius = hero.shape === "circle" ? "50%" : hero.shape === "rounded" ? "16px" : "0";
 
     // Centered with plain `left` math (no translateX), so nothing else that sets
     // `transform` on the photo box (drag / zoom) can push it off position.
-    const heroRotate = numeric(els.hero.rotate, 0);
+    const heroRotate = numeric(hero.rotate, 0);
     css.push(`.template-image-wrapper {
   position: absolute;
-  left: calc(50% + ${sc(numeric(els.hero.left, 0))} - ${sc(numeric(els.hero.w, 120) / 2)});
+  left: calc(50% + ${sc(numeric(hero.left, 0))} - ${sc(numeric(hero.w, 120) / 2)});
   right: auto;
   margin: 0;${heroRotate ? `\n  transform: rotate(${heroRotate}deg);` : ""}
   transform-origin: center center;
@@ -374,8 +489,8 @@ const buildCss = (els) => {
   justify-content: center;
   overflow: hidden;
   border-radius: ${radius};
-  border: ${numeric(els.hero.borderWidth, 0)}px solid ${els.hero.borderColor};
-  opacity: ${numeric(els.hero.opacity, 1)};
+  border: ${numeric(hero.borderWidth, 0)}px solid ${hero.borderColor};
+  opacity: ${numeric(hero.opacity, 1)};
 }`);
     css.push(`.template-image {
   position: absolute;
@@ -387,17 +502,19 @@ const buildCss = (els) => {
   }
 
   if (els.date.on) {
+    const { date } = els;
+    const shadow = buildTextShadow(date);
     css.push(`.date-row {
   position: absolute;
-  left: calc(50% + ${sc(numeric(els.date.left, 0))});
+  left: calc(50% + ${sc(numeric(date.left, 0))});
   right: auto;
   width: max-content;
-  max-width: ${clamp(numeric(els.date.width, 80), 10, 100)}%;
+  max-width: ${clamp(numeric(date.width, 80), 10, 100)}%;
   height: auto;
   margin: 0;
   padding: 0 calc(4px * var(--s, 1));
   box-sizing: border-box;
-  transform: translateX(-50%) rotate(${numeric(els.date.rotate, 0)}deg);
+  transform: translateX(-50%) rotate(${numeric(date.rotate, 0)}deg);
   transform-origin: center center;
   display: flex;
   justify-content: center;
@@ -405,16 +522,19 @@ const buildCss = (els) => {
   flex-wrap: wrap;
   gap: calc(8px * var(--s, 1));
   text-align: center;
-  line-height: ${numeric(els.date.lineHeight, 1.2)};
-  opacity: ${numeric(els.date.opacity, 1)};
+  line-height: ${numeric(date.lineHeight, 1.2)};
+  opacity: ${numeric(date.opacity, 1)};
 }`);
     css.push(`.month, .day {
-  ${els.date.font ? `font-family: '${els.date.font}', cursive;\n  ` : ""}font-weight: ${numeric(els.date.weight, 400)};${els.date.color ? `\n  color: ${els.date.color};` : ""}${els.date.italic ? "\n  font-style: italic;" : ""}${
-    numeric(els.date.letterSpacing, 0) ? `\n  letter-spacing: ${numeric(els.date.letterSpacing, 0)}em;` : ""
-  }${buildTextShadow(els.date) ? `\n  text-shadow: ${buildTextShadow(els.date)};` : ""}
+  ${date.font ? `font-family: '${date.font}', cursive;\n  ` : ""}font-weight: ${numeric(date.weight, 400)};${date.color ? `\n  color: ${date.color};` : ""}${date.italic ? "\n  font-style: italic;" : ""}${
+      numeric(date.letterSpacing, 0) ? `\n  letter-spacing: ${numeric(date.letterSpacing, 0)}em;` : ""
+    }${shadow ? `\n  text-shadow: ${shadow};` : ""}
 }`);
   }
 
+  if (els.day.on) css.push(textCss("date-day", els.day, true));
+  if (els.month.on) css.push(textCss("date-month", els.month, true));
+  if (els.year.on) css.push(textCss("date-year", els.year, true));
   if (els.time.on) css.push(textCss("time", els.time));
   if (els.address.on) css.push(textCss("address", els.address));
 
@@ -442,6 +562,9 @@ const buildJs = (els) => {
 <span class="month">{{year}}</span>
 </div>`);
   }
+  if (els.day.on) rows.push(`<div class="date-day editable editborder" data-field="day">{{day}}</div>`);
+  if (els.month.on) rows.push(`<div class="date-month editable editborder" data-field="month">{{month}}</div>`);
+  if (els.year.on) rows.push(`<div class="date-year editable editborder" data-field="year">{{year}}</div>`);
   if (els.time.on) {
     rows.push(`<div class="time editable editborder" data-field="time" style="top:{{dayPosition}}px;font-size:{{dayFontSize}}px;">${els.time.prefix || ""}{{time}}</div>`);
   }
@@ -456,29 +579,9 @@ ${rows.join("\n")}
 </div>`;
 };
 
-const applyCase = (value, mode) => {
-  const text = String(value || "");
-  if (mode === "upper") return text.toUpperCase();
-  if (mode === "lower") return text.toLowerCase();
-  if (mode === "title") return text.toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
-  return text;
-};
-
-const fillTemplate = (template, data) =>
-  template
-    .replace(/{{#if (.*?)}}([\s\S]*?){{\/if}}/g, (_match, key, content) =>
-      data[key.trim()] ? content : ""
-    )
-    .replace(/{{(.*?)}}/g, (_match, key) => data[key.trim()] ?? "");
-
-const scopeCss = (css, scope) =>
-  css.replace(/(^|\})\s*([^{}@][^{}]*)\{/g, (_match, close, selector) =>
-    `${close}\n${selector
-      .split(",")
-      .map((part) => `${scope} ${part.trim()}`)
-      .join(", ")} {`
-  );
-
+/* ------------------------------------------------------------------
+   UI pieces
+------------------------------------------------------------------- */
 const styles = {
   page: {
     padding: "24px clamp(12px, 2.2vw, 32px)",
@@ -555,19 +658,66 @@ function NumberField({ value, onChange }) {
   );
 }
 
+// Convert any valid hex (#abc, #aabbcc, #aabbccdd) to the 6-digit form <input type="color"> needs
+const toPicker = (v) => {
+  const t = (v || "").trim();
+  if (/^#[0-9a-f]{6}$/i.test(t)) return t;
+  if (/^#[0-9a-f]{3}$/i.test(t)) return "#" + [...t.slice(1)].map((c) => c + c).join("");
+  if (/^#[0-9a-f]{8}$/i.test(t)) return t.slice(0, 7);
+  return "#000000";
+};
+
+/*
+  Color picker + text box. You can pick a color OR paste a hex code
+  (with or without "#"). The value is applied as soon as it is a valid hex.
+*/
 function ColorField({ value, onChange }) {
+  const [text, setText] = useState(value || "");
+
+  useEffect(() => {
+    setText(value || "");
+  }, [value]);
+
+  const handleText = (raw) => {
+    setText(raw);
+    let t = raw.trim();
+    if (/^([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t)) t = `#${t}`; // pasting without "#"
+    if (/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t)) onChange(t);
+  };
+
   return (
-    <input
-      className="tb-field-input"
-      type="color"
-      value={value || "#000000"}
-      onChange={(event) => onChange(event.target.value)}
-    />
+    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      <input
+        type="color"
+        className="tb-field-input"
+        style={{ width: 52, padding: 2, flex: "0 0 auto" }}
+        value={toPicker(value)}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <input
+        className="tb-field-input"
+        type="text"
+        value={text}
+        placeholder="#567AAE"
+        spellCheck={false}
+        autoComplete="off"
+        onChange={(event) => handleText(event.target.value)}
+      />
+    </div>
   );
 }
 
-function TextEditor({ elementKey, element, onChange, onReset }) {
+// Field + NumberField bound to one property of an element
+const NumField = ({ label, element, prop, onChange }) => (
+  <Field label={label}>
+    <NumberField value={element[prop]} onChange={(value) => onChange({ [prop]: value })} />
+  </Field>
+);
+
+const TextEditor = ({ elementKey, element, onChange, onReset }) => {
   const isSample = elementKey === "name" || elementKey === "name2" || elementKey === "address";
+  const fields = FIELDS[elementKey];
+  const n = (label, prop) => <NumField label={label} element={element} prop={prop} onChange={onChange} />;
 
   return (
     <div style={{ display: "grid", gap: 10 }}>
@@ -593,22 +743,14 @@ function TextEditor({ elementKey, element, onChange, onReset }) {
 
       <div className="tb-editor-section-title">Position &amp; max width (border text ke size ke hisaab se auto hoga)</div>
       <div style={styles.grid}>
-        <Field label={`${POSITION_FIELDS[elementKey]} (top px)`}>
-          <NumberField value={element.top} onChange={(value) => onChange({ top: value })} />
-        </Field>
-        <Field label={`${LEFT_FIELDS[elementKey]} (left/right px)`}>
-          <NumberField value={element.left} onChange={(value) => onChange({ left: value })} />
-        </Field>
-        <Field label="Max width (%) - isse lamba ho to wrap hoga">
-          <NumberField value={element.width} onChange={(value) => onChange({ width: value })} />
-        </Field>
+        {n(`${fields.pos} (top px)`, "top")}
+        {n(`${fields.left} (left/right px)`, "left")}
+        {n("Max width (%) - isse lamba ho to wrap hoga", "width")}
       </div>
 
       <div className="tb-editor-section-title">Font</div>
       <div style={styles.grid}>
-        <Field label={`${SIZE_FIELDS[elementKey]} (px)`}>
-          <NumberField value={element.size} onChange={(value) => onChange({ size: value })} />
-        </Field>
+        {n(`${fields.size} (px)`, "size")}
         <Field label="Font family (Google Font ka naam, jaise Bangers)">
           <input
             className="tb-field-input"
@@ -616,36 +758,24 @@ function TextEditor({ elementKey, element, onChange, onReset }) {
             onChange={(event) => onChange({ font: event.target.value })}
           />
         </Field>
-        <Field label="Font weight (300–900)">
-          <NumberField value={element.weight} onChange={(value) => onChange({ weight: value })} />
-        </Field>
-        <Field label="Text color">
+        {n("Font weight (300–900)", "weight")}
+        <Field label="Text color (hex paste kar sakte ho)">
           <ColorField value={element.color} onChange={(value) => onChange({ color: value })} />
         </Field>
-        <Field label="Line height">
-          <NumberField value={element.lineHeight} onChange={(value) => onChange({ lineHeight: value })} />
-        </Field>
-        <Field label="Letter spacing (em)">
-          <NumberField value={element.letterSpacing} onChange={(value) => onChange({ letterSpacing: value })} />
-        </Field>
-        <Field label="Opacity (0-1)">
-          <NumberField value={element.opacity} onChange={(value) => onChange({ opacity: value })} />
-        </Field>
+        {n("Line height", "lineHeight")}
+        {n("Letter spacing (em)", "letterSpacing")}
+        {n("Opacity (0-1)", "opacity")}
       </div>
 
       <div className="tb-editor-section-title">Stroke (text outline)</div>
       <div style={styles.grid}>
-        <Field label="Stroke width (px, 0 = off)">
-          <NumberField value={element.strokeWidth} onChange={(value) => onChange({ strokeWidth: value })} />
-        </Field>
-        <Field label="Stroke color">
+        {n("Stroke width (px, 0 = off)", "strokeWidth")}
+        <Field label="Stroke color (hex paste kar sakte ho)">
           <ColorField value={element.strokeColor} onChange={(value) => onChange({ strokeColor: value })} />
         </Field>
       </div>
 
-      <Field label={`${ROTATE_FIELDS[elementKey]} (degrees)`}>
-        <NumberField value={element.rotate} onChange={(value) => onChange({ rotate: value })} />
-      </Field>
+      {n(`${fields.rotate} (degrees)`, "rotate")}
 
       <div style={{ display: "flex", gap: 16 }}>
         <label className="tb-check-label">
@@ -661,29 +791,28 @@ function TextEditor({ elementKey, element, onChange, onReset }) {
       </button>
     </div>
   );
-}
+};
 
-function PhotoEditor({ element, onChange, onReset }) {
+const PhotoEditor = ({ element, onChange, onReset }) => {
+  const isCircle = element.shape === "circle";
+  const n = (label, prop) => <NumField label={label} element={element} prop={prop} onChange={onChange} />;
+
   return (
     <div style={{ display: "grid", gap: 10 }}>
       <div className="tb-editor-section-title">Photo position &amp; dimensions</div>
       <div style={styles.grid}>
-        <Field label="templateCirclePosition (top px)">
-          <NumberField value={element.top} onChange={(value) => onChange({ top: value })} />
-        </Field>
-        <Field label="templateCircleLeft (left/right px)">
-          <NumberField value={element.left} onChange={(value) => onChange({ left: value })} />
-        </Field>
+        {n("templateCirclePosition (top px)", "top")}
+        {n("templateCircleLeft (left/right px)", "left")}
         <Field label="templateCircleWidth (px)">
           <NumberField
             value={element.w}
-            onChange={(value) => onChange({ w: value, ...(element.shape === "circle" ? { h: value } : {}) })}
+            onChange={(value) => onChange({ w: value, ...(isCircle ? { h: value } : {}) })}
           />
         </Field>
         <Field label="templateCircleHeight (px)">
           <NumberField
             value={element.h}
-            onChange={(value) => onChange({ h: value, ...(element.shape === "circle" ? { w: value } : {}) })}
+            onChange={(value) => onChange({ h: value, ...(isCircle ? { w: value } : {}) })}
           />
         </Field>
         <Field label="Shape (circle / rounded / square)">
@@ -698,57 +827,24 @@ function PhotoEditor({ element, onChange, onReset }) {
             }}
           />
         </Field>
-        <Field label="Border width (px)">
-          <NumberField value={element.borderWidth} onChange={(value) => onChange({ borderWidth: value })} />
-        </Field>
-        <Field label="Border color">
-          <ColorField value={element.borderColor} onChange={(value) => onChange({ borderColor: value })} />
-        </Field>
-        <Field label="Opacity (0-1)">
-          <NumberField value={element.opacity} onChange={(value) => onChange({ opacity: value })} />
-        </Field>
+        {n("Border width (px)", "borderWidth")}
+        {n("Opacity (0-1)", "opacity")}
       </div>
 
-      <Field label="templateCircleRotate (degrees)">
-        <NumberField value={element.rotate} onChange={(value) => onChange({ rotate: value })} />
-      </Field>
+      {n("templateCircleRotate (degrees)", "rotate")}
 
       <button type="button" className="tb-action-button" style={styles.button} onClick={onReset}>
         Reset photo
       </button>
     </div>
   );
-}
-
-const makeMeta = () => ({
-  category: "Baptism",
-  templateName: "",
-  dateFormatCase: "6",
-  nameCase: "upper",
-  addressCase: "title",
-  monthCase: "upper",
-  nameLimit: "21",
-  name2Limit: "21",
-  addressLimit: "70",
-  name2Case: "upper",
-  isBgRemove: false,
-});
-
-const DEFAULT_SIZE = { w: 377, h: 416 };
+};
 
 /* ------------------------------------------------------------------
    EDIT MODE: rebuild builder state from a saved template.
    Numbers come from configs.templateinfo; font / color / stroke / etc.
    are read back out of the saved cssCode.
 ------------------------------------------------------------------- */
-const WIDTH_FIELDS = {
-  name: "templateNameWidth",
-  name2: "templateName2Width",
-  date: "templateDateTimeWidth",
-  time: "templatedayWidth",
-  address: "templateAddressWidth",
-};
-
 const getRuleBlock = (css, selectorRegex) => {
   const match = css.match(new RegExp(`${selectorRegex}\\s*\\{([^}]*)\\}`));
   return match ? match[1] : "";
@@ -759,6 +855,9 @@ const getProp = (block, prop) => {
   return match ? match[1].replace(/\s*!important/, "").trim() : "";
 };
 
+const RING_REGEX =
+  /calc\((-?[\d.]+)px \* var\(--s, 1\)\)\s+calc\((-?[\d.]+)px \* var\(--s, 1\)\)\s+0\s+(#[0-9a-fA-F]{3,8}|[a-zA-Z]+)/g;
+
 const parseTextStyle = (block) => {
   const out = {};
   if (!block) return out;
@@ -766,32 +865,29 @@ const parseTextStyle = (block) => {
   const family = getProp(block, "font-family").match(/^['"]?([^'",]+)['"]?/);
   if (family) out.font = family[1].trim();
 
-  const weight = parseFloat(getProp(block, "font-weight"));
-  if (Number.isFinite(weight)) out.weight = weight;
-
   const color = getProp(block, "color");
   if (color) out.color = color;
 
-  const lineHeight = parseFloat(getProp(block, "line-height"));
-  if (Number.isFinite(lineHeight)) out.lineHeight = lineHeight;
-
-  const opacity = parseFloat(getProp(block, "opacity"));
-  if (Number.isFinite(opacity)) out.opacity = opacity;
-
-  const spacing = parseFloat(getProp(block, "letter-spacing"));
-  if (Number.isFinite(spacing)) out.letterSpacing = spacing;
+  [
+    ["weight", "font-weight"],
+    ["lineHeight", "line-height"],
+    ["opacity", "opacity"],
+    ["letterSpacing", "letter-spacing"],
+  ].forEach(([name, prop]) => {
+    const value = parseFloat(getProp(block, prop));
+    if (Number.isFinite(value)) out[name] = value;
+  });
 
   out.italic = /font-style:\s*italic/.test(block);
 
   const shadowValue = getProp(block, "text-shadow");
   out.shadow = shadowValue.includes("rgba(0,0,0,.35)");
 
-  const ring =
-    /calc\((-?[\d.]+)px \* var\(--s, 1\)\)\s+calc\((-?[\d.]+)px \* var\(--s, 1\)\)\s+0\s+(#[0-9a-fA-F]{3,8}|[a-zA-Z]+)/g;
   let maxRadius = 0;
   let strokeColor = "";
   let hit;
-  while ((hit = ring.exec(shadowValue)) !== null) {
+  RING_REGEX.lastIndex = 0;
+  while ((hit = RING_REGEX.exec(shadowValue)) !== null) {
     maxRadius = Math.max(maxRadius, Math.hypot(Number(hit[1]), Number(hit[2])));
     if (!strokeColor) strokeColor = hit[3];
   }
@@ -801,42 +897,85 @@ const parseTextStyle = (block) => {
   return out;
 };
 
+const TEXT_SELECTORS = {
+  day: "\\.date-day",
+  month: "\\.date-month",
+  year: "\\.date-year",
+  name: "\\.name",
+  name2: "\\.name2",
+  time: "\\.time",
+  address: "\\.address",
+};
+
+const CLASS_CHECKS = {
+  day: 'class="date-day ',
+  month: 'class="date-month ',
+  year: 'class="date-year ',
+  name: 'class="name ',
+  name2: 'class="name2 ',
+  date: 'class="date-row',
+  time: 'class="time ',
+  address: 'class="address ',
+  hero: "template-image-wrapper",
+};
+
+const str = (v) => (v === undefined || v === null ? "" : String(v));
+const num = (value, fallback) => (isBlank(value) || !Number.isFinite(Number(value)) ? fallback : Number(value));
+
+// All places the background image might live. The preview <img> moves to the next one on error.
+const buildBackgroundCandidates = (template, bgImageName) => {
+  if (!bgImageName) {
+    return typeof template.backgroundUrl === "string" && template.backgroundUrl ? [template.backgroundUrl] : [];
+  }
+
+  const list = [
+    // EXACT same URL the renderer uses
+    `${TEMPLATE_ASSESTS_URL_BASE}/${bgImageName}`,
+    `${IMAGE_BASE_URL}/templates/${bgImageName}`,
+  ];
+  if (typeof template.backgroundUrl === "string" && template.backgroundUrl) list.push(template.backgroundUrl);
+  if (BG_BASE_URL) list.push(`${BG_BASE_URL.replace(/\/+$/, "")}/${bgImageName}`);
+
+  // The template's preview (webpUrl) is on S3, the background is most likely beside it
+  if (typeof template.webpUrl === "string" && /^https?:\/\//.test(template.webpUrl)) {
+    try {
+      const { origin } = new URL(template.webpUrl);
+      const dir = template.webpUrl.slice(0, template.webpUrl.lastIndexOf("/"));
+      list.push(`${origin}/templates/${bgImageName}`, `${dir}/${bgImageName}`, `${origin}/${bgImageName}`);
+    } catch {
+      /* ignore bad url */
+    }
+  }
+
+  list.push(
+    `${BASE_URL}/uploads/templates/${bgImageName}`,
+    `${BASE_URL}/templates/${bgImageName}`,
+    `${BASE_URL}/uploads/${bgImageName}`
+  );
+  return [...new Set(list)];
+};
+
 const configsToBuilderState = (template) => {
   const cfg = template?.configs || {};
   const info = cfg.templateinfo || {};
   const css = cfg.cssCode || "";
   const js = cfg.jsCode || "";
-  const num = (value, fallback) => (Number.isFinite(Number(value)) && value !== "" && value !== null && value !== undefined ? Number(value) : fallback);
 
   const elements = makeBlankEls();
 
-  const textSelectors = {
-    name: "\\.name",
-    name2: "\\.name2",
-    time: "\\.time",
-    address: "\\.address",
-  };
-  const classChecks = {
-    name: 'class="name ',
-    name2: 'class="name2 ',
-    date: 'class="date-row',
-    time: 'class="time ',
-    address: 'class="address ',
-    hero: "template-image-wrapper",
-  };
-
   Object.keys(elements).forEach((key) => {
-    elements[key].on = Boolean(js) && js.includes(classChecks[key]);
+    elements[key].on = Boolean(js) && js.includes(CLASS_CHECKS[key]);
   });
 
-  ["name", "name2", "date", "time", "address"].forEach((key) => {
+  TEXT_KEYS.forEach((key) => {
     const base = elements[key];
+    const f = FIELDS[key];
     const patch = {
-      top: num(info[POSITION_FIELDS[key]], base.top),
-      left: num(info[LEFT_FIELDS[key]], base.left),
-      width: num(info[WIDTH_FIELDS[key]], base.width),
-      size: num(info[SIZE_FIELDS[key]], base.size),
-      rotate: num(info[ROTATE_FIELDS[key]], base.rotate),
+      top: num(info[f.pos], base.top),
+      left: num(info[f.left], base.left),
+      width: num(info[f.width], base.width),
+      size: num(info[f.size], base.size),
+      rotate: num(info[f.rotate], base.rotate),
     };
 
     if (key === "date") {
@@ -847,7 +986,7 @@ const configsToBuilderState = (template) => {
       if (Number.isFinite(rowLineHeight)) patch.lineHeight = rowLineHeight;
       if (Number.isFinite(rowOpacity)) patch.opacity = rowOpacity;
     } else {
-      Object.assign(patch, parseTextStyle(getRuleBlock(css, textSelectors[key])));
+      Object.assign(patch, parseTextStyle(getRuleBlock(css, TEXT_SELECTORS[key])));
     }
 
     if (key === "time") {
@@ -872,9 +1011,9 @@ const configsToBuilderState = (template) => {
   if (border) {
     heroPatch.borderWidth = Number(border[1]);
     heroPatch.borderColor = border[2];
-  } else if (cfg.borderColor) {
-    heroPatch.borderColor = cfg.borderColor;
   }
+  // the saved `borderColor` is the single border color for every field
+  if (cfg.borderColor) heroPatch.borderColor = cfg.borderColor;
   const heroOpacity = parseFloat(getProp(heroBlock, "opacity"));
   if (Number.isFinite(heroOpacity)) heroPatch.opacity = heroOpacity;
   elements.hero = { ...elements.hero, ...heroPatch };
@@ -884,11 +1023,11 @@ const configsToBuilderState = (template) => {
       ? template.category
       : template.category?.name || template.categoryName || "";
 
-  const str = (v) => (v === undefined || v === null ? "" : String(v));
   const meta = {
     category: categoryName,
     templateName: "",
     dateFormatCase: str(cfg.dateFormatCase),
+    dateSplit: Boolean(js) && js.includes('class="date-day '),
     nameCase: str(cfg.nameCase),
     name2Case: str(cfg.name2Case),
     addressCase: str(cfg.addressCase),
@@ -901,58 +1040,22 @@ const configsToBuilderState = (template) => {
 
   const bgImageName = cfg.bgImageName || template.bgImageName || "";
 
-  // 1) EXACT same URL the renderer uses: `${TEMPLATE_ASSESTS_URL_BASE}/${bgImageName}`
-  // 2) backend sent backgroundUrl (renderer also uses it for the css url())
-  // 3) a few fallbacks. The preview <img> moves to the next one on error.
-  const backgroundCandidates = [];
-  if (bgImageName) {
-    backgroundCandidates.push(
-      `${TEMPLATE_ASSESTS_URL_BASE}/${bgImageName}`,
-      `${IMAGE_BASE_URL}/templates/${bgImageName}`
-    );
-  }
-  if (typeof template.backgroundUrl === "string" && template.backgroundUrl) {
-    backgroundCandidates.push(template.backgroundUrl);
-  }
-  if (bgImageName) {
-    if (BG_BASE_URL) {
-      backgroundCandidates.push(`${BG_BASE_URL.replace(/\/+$/, "")}/${bgImageName}`);
-    }
-    // The template's preview (webpUrl) is on S3, the background is most likely beside it
-    if (typeof template.webpUrl === "string" && /^https?:\/\//.test(template.webpUrl)) {
-      try {
-        const u = new URL(template.webpUrl);
-        const dir = template.webpUrl.slice(0, template.webpUrl.lastIndexOf("/"));
-        backgroundCandidates.push(
-          `${u.origin}/templates/${bgImageName}`,
-          `${dir}/${bgImageName}`,
-          `${u.origin}/${bgImageName}`
-        );
-      } catch {
-        /* ignore bad url */
-      }
-    }
-    backgroundCandidates.push(
-      `${BASE_URL}/uploads/templates/${bgImageName}`,
-      `${BASE_URL}/templates/${bgImageName}`,
-      `${BASE_URL}/uploads/${bgImageName}`
-    );
-  }
-  console.log("[edit] TEMPLATE_ASSESTS_URL_BASE =", TEMPLATE_ASSESTS_URL_BASE);
-  console.log("[edit] bgImageName:", bgImageName, "| candidates:", backgroundCandidates);
-
   return {
     meta,
     elements,
-    size: {
-      w: num(info.templateWidth, ""),
-      h: num(info.templateHeight, ""),
-    },
+    size: { w: num(info.templateWidth, ""), h: num(info.templateHeight, "") },
     bgImageName,
-    backgroundCandidates: [...new Set(backgroundCandidates)],
+    previewImageUrl:
+      [template.webpUrl, template.previewUrl, template.previewImage].find(
+        (value) => typeof value === "string" && value
+      ) || "",
+    backgroundCandidates: buildBackgroundCandidates(template, bgImageName),
   };
 };
 
+/* ------------------------------------------------------------------
+   Main component
+------------------------------------------------------------------- */
 export default function TemplateBuilder() {
   const [meta, setMeta] = useState(makeMeta);
 
@@ -961,23 +1064,28 @@ export default function TemplateBuilder() {
   const [selected, setSelected] = useState("name");
   const [backgroundFile, setBackgroundFile] = useState(null);
   const [previewFile, setPreviewFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState(""); // reference image shown above the live preview
   const [backgroundUrl, setBackgroundUrl] = useState("");
   const [previewWidth, setPreviewWidth] = useState(400);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [boxes, setBoxes] = useState({}); // real rendered size of text elements
   const [fileKey, setFileKey] = useState(0); // changing this clears the file input
-  const router = useRouter();
-  const pathname = usePathname() || "";
-  const listRoute = pathname.replace(/\/+$/, "").replace(/\/template-builder$/, "") || "/";
   const [editId, setEditId] = useState(""); // set when opened as ?edit=<templateId>
   const [loadingTemplate, setLoadingTemplate] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [existingBgName, setExistingBgName] = useState("");
   const [bgCandidates, setBgCandidates] = useState([]); // fallback bg URLs (edit mode)
+
+  const router = useRouter();
+  const pathname = usePathname() || "";
+  const listRoute = pathname.replace(/\/+$/, "").replace(/\/template-builder$/, "") || "/";
+
   const bgTriedRef = useRef([]); // bg URLs that already failed
   const stageRef = useRef(null);
   const dragRef = useRef(null);
+  const pointerRef = useRef({ x: 0, y: 0 });
+  const rafRef = useRef(0);
 
   useEffect(() => {
     const updateWidth = () => setPreviewWidth(Math.min(480, window.innerWidth - 32));
@@ -986,15 +1094,23 @@ export default function TemplateBuilder() {
     return () => window.removeEventListener("resize", updateWidth);
   }, []);
 
-  useEffect(() => {
-    return () => {
-      if (backgroundUrl && backgroundUrl.startsWith("blob:")) URL.revokeObjectURL(backgroundUrl);
-    };
-  }, [backgroundUrl]);
+  // Free blob URLs when they are replaced / the page closes
+  useEffect(
+    () => () => {
+      if (backgroundUrl.startsWith("blob:")) URL.revokeObjectURL(backgroundUrl);
+    },
+    [backgroundUrl]
+  );
+  useEffect(
+    () => () => {
+      if (previewUrl.startsWith("blob:")) URL.revokeObjectURL(previewUrl);
+    },
+    [previewUrl]
+  );
+  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
   // Edit mode: /template-builder?edit=<templateId> loads that template into the builder
   useEffect(() => {
-    if (typeof window === "undefined") return undefined;
     const id = new URLSearchParams(window.location.search).get("edit");
     if (!id) return undefined;
 
@@ -1004,10 +1120,8 @@ export default function TemplateBuilder() {
 
     (async () => {
       try {
-        const url = `${TEMPLATE_URL}/${id}`;
-        const res = await fetch(url);
+        const res = await fetch(`${TEMPLATE_URL}/${id}`);
         const json = await res.json().catch(() => ({}));
-        console.log("[edit] GET", url, res.status, json);
         if (!active) return;
 
         const template =
@@ -1017,12 +1131,12 @@ export default function TemplateBuilder() {
         }
 
         const state = configsToBuilderState(template);
-        console.log("[edit] parsed state", state);
         setLoadError("");
         setMeta(state.meta);
         setSize(state.size);
         setElements(state.elements);
         setExistingBgName(state.bgImageName);
+        setPreviewUrl(state.previewImageUrl);
         bgTriedRef.current = [];
         setBackgroundUrl(state.backgroundCandidates[0] || "");
         setBgCandidates(state.backgroundCandidates.slice(1));
@@ -1042,60 +1156,72 @@ export default function TemplateBuilder() {
 
   const W = numeric(size.w, 377);
   const H = numeric(size.h, 416);
+  const scale = previewWidth / Math.max(1, W);
 
   // Always-valid copy of elements (kept inside the template)
-  const safeElements = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(elements).map(([key, el]) => [key, constrainEl(key, el, W, H)])
-      ),
-    [elements, W, H]
+  const safeElements = useMemo(() => {
+    const out = Object.fromEntries(
+      Object.entries(elements).map(([key, el]) => [key, constrainEl(key, el, W, H)])
+    );
+  
+    if (meta.dateSplit) out.date = { ...out.date, on: false };
+    else SPLIT_KEYS.forEach((key) => { out[key] = { ...out[key], on: false }; });
+    return out;
+  }, [elements, W, H, meta.dateSplit]);
+
+  // which elements are shown as tabs / overlay boxes
+  const visibleKeys = useMemo(
+    () => Object.keys(LABELS).filter((key) => (meta.dateSplit ? key !== "date" : !SPLIT_KEYS.includes(key))),
+    [meta.dateSplit]
   );
 
-  const fitElement = useCallback(
-    (key) =>
-      setElements((prev) => ({ ...prev, [key]: constrainEl(key, prev[key], W, H) })),
-    [W, H]
-  );
+  const fontUrls = useMemo(() => FONT_URLS(safeElements), [safeElements]);
+  const cssCode = useMemo(() => buildCss(safeElements), [safeElements]);
+  const jsCode = useMemo(() => buildJs(safeElements), [safeElements]);
+  // --s is set on the preview container, so no manual scaling is needed here
+  const previewCss = useMemo(() => scopeCss(cssCode, ".tb-preview"), [cssCode]);
+
+  const updateMeta = (key, value) => setMeta((previous) => ({ ...previous, [key]: value }));
+
+  const updateElement = useCallback((key, patch) => {
+    setElements((previous) => ({ ...previous, [key]: { ...previous[key], ...patch } }));
+  }, []);
 
   const updateElementSafe = useCallback(
     (key, patch) =>
-      setElements((prev) => ({
-        ...prev,
-        [key]: constrainEl(key, { ...prev[key], ...patch }, W, H),
-      })),
+      setElements((prev) => ({ ...prev, [key]: constrainEl(key, { ...prev[key], ...patch }, W, H) })),
+    [W, H]
+  );
+
+  const fitElement = useCallback(
+    (key) => setElements((prev) => ({ ...prev, [key]: constrainEl(key, prev[key], W, H) })),
     [W, H]
   );
 
   // Template size change: pull everything back inside
   useEffect(() => {
     setElements((prev) =>
-      Object.fromEntries(
-        Object.entries(prev).map(([key, el]) => [key, constrainEl(key, el, W, H)])
-      )
+      Object.fromEntries(Object.entries(prev).map(([key, el]) => [key, constrainEl(key, el, W, H)]))
     );
   }, [W, H]);
 
-  const scale = previewWidth / Math.max(1, W);
-  const fontUrls = useMemo(() => FONT_URLS(safeElements), [safeElements]);
-  const cssCode = useMemo(() => buildCss(safeElements), [safeElements]);
-  const jsCode = useMemo(() => buildJs(safeElements), [safeElements]);
-
-  // --s is set on the preview container, so no manual scaling is needed here
-  const previewCss = useMemo(
-    () => scopeCss(buildCss(safeElements), ".tb-preview"),
-    [safeElements]
-  );
-
-  const updateMeta = (key, value) =>
-    setMeta((previous) => ({ ...previous, [key]: value }));
-
-  const updateElement = useCallback((key, patch) => {
-    setElements((previous) => ({
-      ...previous,
-      [key]: { ...previous[key], ...patch },
-    }));
-  }, []);
+  const toggleDateSplit = (checked) => {
+    setMeta((prev) => ({ ...prev, dateSplit: checked }));
+    if (checked) {
+      // edit mode: old templates have blank day / month / year, so start them from defaults
+      setElements((prev) => {
+        const defaults = makeEls();
+        const next = { ...prev };
+        SPLIT_KEYS.forEach((key) => {
+          if (isBlank(prev[key].top)) next[key] = { ...defaults[key] };
+        });
+        return next;
+      });
+      setSelected((current) => (current === "date" ? "day" : current));
+    } else {
+      setSelected((current) => (SPLIT_KEYS.includes(current) ? "date" : current));
+    }
+  };
 
   const handleBackground = (event) => {
     const file = event.target.files?.[0];
@@ -1117,29 +1243,49 @@ export default function TemplateBuilder() {
     image.src = objectUrl;
   };
 
+  const handlePreviewFile = (event) => {
+    const file = event.target.files?.[0] || null;
+    setPreviewFile(file);
+    if (file) setPreviewUrl(URL.createObjectURL(file));
+  };
+
   const previewHtml = useMemo(() => {
+    // Date shown in the preview follows the selected "Date format" dropdown
+    const previewFormat = meta.dateFormatCase || "6";
+    const formatted = meta.dateSplit
+      ? splitDateParts("2026-06-12", previewFormat)
+      : dateFormatter("2026-06-12", previewFormat);
+    const dateParts =
+      typeof formatted === "object" && formatted
+        ? { day: formatted.day, month: formatted.month, year: String(formatted.year) }
+        : { day: "", month: formatted, year: "" }; // string formats go fully in the month span
+
+    const px = (key, prop, fallback) => scale * numeric(safeElements[key][prop], fallback);
+    const text = (key, caseKey, limitKey, fallback) =>
+      applyCase(safeElements[key].sample || fallback, meta[caseKey]).slice(0, Number(meta[limitKey]) || 99);
+
     const data = {
       imgHeight: scale * H,
-      nameFontSize: scale * numeric(safeElements.name.size, 35),
-      namePosition: scale * numeric(safeElements.name.top, 0),
-      name2FontSize: scale * numeric(safeElements.name2.size, 25),
-      name2Position: scale * numeric(safeElements.name2.top, 0),
-      dateTimeFontSize: scale * numeric(safeElements.date.size, 20),
-      dateTimePosition: scale * numeric(safeElements.date.top, 0),
-      dayFontSize: scale * numeric(safeElements.time.size, 30),
-      dayPosition: scale * numeric(safeElements.time.top, 0),
-      addressFontSize: scale * numeric(safeElements.address.size, 12),
-      addressPosition: scale * numeric(safeElements.address.top, 0),
-      imgCirclePosition: scale * numeric(safeElements.hero.top, 0),
-      imgCircleWidth: scale * numeric(safeElements.hero.w, 0),
-      imgCircleHeight: scale * numeric(safeElements.hero.h, 0),
-      name: applyCase(safeElements.name.sample || "Name", meta.nameCase).slice(0, Number(meta.nameLimit) || 99),
-      name2: applyCase(safeElements.name2.sample || "Name 2", meta.name2Case).slice(0, Number(meta.name2Limit) || 99),
-      address: applyCase(safeElements.address.sample || "Address", meta.addressCase).slice(0, Number(meta.addressLimit) || 99),
+      nameFontSize: px("name", "size", 35),
+      namePosition: px("name", "top", 0),
+      name2FontSize: px("name2", "size", 25),
+      name2Position: px("name2", "top", 0),
+      dateTimeFontSize: px("date", "size", 20),
+      dateTimePosition: px("date", "top", 0),
+      dayFontSize: px("time", "size", 30),
+      dayPosition: px("time", "top", 0),
+      addressFontSize: px("address", "size", 12),
+      addressPosition: px("address", "top", 0),
+      imgCirclePosition: px("hero", "top", 0),
+      imgCircleWidth: px("hero", "w", 0),
+      imgCircleHeight: px("hero", "h", 0),
+      name: text("name", "nameCase", "nameLimit", "Name"),
+      name2: text("name2", "name2Case", "name2Limit", "Name 2"),
+      address: text("address", "addressCase", "addressLimit", "Address"),
       time: "07:30 PM",
-      day: "12",
-      month: applyCase("June", meta.monthCase),
-      year: "2026",
+      day: dateParts.day,
+      month: applyCase(dateParts.month, meta.monthCase),
+      year: dateParts.year,
       image: PLACEHOLDER_IMG,
     };
 
@@ -1148,16 +1294,27 @@ export default function TemplateBuilder() {
 
   /*
     Measure the REAL rendered size of each text element in the preview,
-    so the blue selection box always matches the text (auto-fit border).
+    so the selection box always matches the text (auto-fit border).
   */
   const measureBoxes = useCallback(() => {
     const root = stageRef.current;
     if (!root) return;
 
+    // Real position of each element inside the preview. Rotation happens around the
+    // centre, so the centre of the bounding rect is the true centre of the unrotated box.
+    const stage = root.getBoundingClientRect();
+    const r1 = (v) => Math.round(v * 10) / 10;
     const next = {};
     Object.entries(CLASS_MAP).forEach(([key, selector]) => {
       const node = root.querySelector(selector);
-      if (node) next[key] = { w: node.offsetWidth, h: node.offsetHeight };
+      if (!node) return;
+      const rect = node.getBoundingClientRect();
+      next[key] = {
+        w: node.offsetWidth,
+        h: node.offsetHeight,
+        cx: r1(rect.left + rect.width / 2 - stage.left - root.clientLeft),
+        cy: r1(rect.top + rect.height / 2 - stage.top - root.clientTop),
+      };
     });
 
     setBoxes((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
@@ -1168,14 +1325,20 @@ export default function TemplateBuilder() {
     document.fonts?.ready?.then(measureBoxes).catch(() => {});
   }, [previewHtml, previewCss, previewWidth, measureBoxes]);
 
+  useEffect(() => {
+    const node = stageRef.current;
+    if (!node || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(() => measureBoxes());
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [measureBoxes]);
+
   /*
     Load Google Fonts into <head> for the preview.
     - 500ms debounce: no request on every letter while typing a font name.
     - If the weighted URL fails, the plain URL is tried (e.g. Bangers + 700).
   */
   useEffect(() => {
-    if (typeof document === "undefined") return undefined;
-
     const cleanups = [];
 
     const timer = setTimeout(() => {
@@ -1184,30 +1347,24 @@ export default function TemplateBuilder() {
         document.fonts?.ready?.then(measureBoxes).catch(() => {});
       };
 
+      const addLink = (url, onError) => {
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = url;
+        link.setAttribute("data-tb-font", url);
+        if (onError) link.addEventListener("error", onError);
+        document.head.appendChild(link);
+        return link;
+      };
+
       fontUrls.forEach((url) => {
-        let link = document.head.querySelector(`link[data-tb-font="${url}"]`);
-
-        if (!link) {
-          link = document.createElement("link");
-          link.rel = "stylesheet";
-          link.href = url;
-          link.setAttribute("data-tb-font", url);
-
-          const onError = () => {
+        const link =
+          document.head.querySelector(`link[data-tb-font="${url}"]`) ||
+          addLink(url, () => {
             const fallback = plainFontUrl(url);
-            if (fallback === url) return;
-            if (document.head.querySelector(`link[data-tb-font="${fallback}"]`)) return;
-            const fallbackLink = document.createElement("link");
-            fallbackLink.rel = "stylesheet";
-            fallbackLink.href = fallback;
-            fallbackLink.setAttribute("data-tb-font", fallback);
-            fallbackLink.addEventListener("load", remeasure);
-            document.head.appendChild(fallbackLink);
-          };
-
-          link.addEventListener("error", onError);
-          document.head.appendChild(link);
-        }
+            if (fallback === url || document.head.querySelector(`link[data-tb-font="${fallback}"]`)) return;
+            addLink(fallback).addEventListener("load", remeasure);
+          });
 
         link.addEventListener("load", remeasure);
         cleanups.push(() => link.removeEventListener("load", remeasure));
@@ -1222,6 +1379,7 @@ export default function TemplateBuilder() {
     };
   }, [fontUrls, measureBoxes]);
 
+  /* ---------------- drag / resize ---------------- */
   const startDrag = (event, key, mode = "move") => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -1243,11 +1401,11 @@ export default function TemplateBuilder() {
     };
   };
 
-  const moveDrag = (event) => {
+  const applyDrag = () => {
     const drag = dragRef.current;
     if (!drag) return;
-    const deltaX = (event.clientX - drag.startX) / scale;
-    const deltaY = (event.clientY - drag.startY) / scale;
+    const deltaX = (pointerRef.current.x - drag.startX) / scale;
+    const deltaY = (pointerRef.current.y - drag.startY) / scale;
 
     // Left / right edge resize
     if (drag.mode === "resize-left" || drag.mode === "resize-right") {
@@ -1295,20 +1453,62 @@ export default function TemplateBuilder() {
     });
   };
 
+  // At most one state update per animation frame while dragging
+  const moveDrag = (event) => {
+    if (!dragRef.current) return;
+    pointerRef.current = { x: event.clientX, y: event.clientY };
+    if (rafRef.current) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = 0;
+      applyDrag();
+    });
+  };
+
   const stopDrag = () => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+      applyDrag(); // flush the last pointer position
+    }
     dragRef.current = null;
   };
 
-  // Edit mode: a blank field is NOT sent, so nothing invented overwrites the saved data.
-  const ti = (key, prop, fallback) =>
-    editId && isBlank(elements[key]?.[prop])
-      ? undefined
-      : numeric(safeElements[key][prop], fallback);
-  const lim = (value, fallback) =>
-    editId && isBlank(value) ? undefined : Number(value) || fallback;
+  const dragProps = (key, mode) => ({
+    onPointerDown: (event) => startDrag(event, key, mode),
+    onPointerMove: moveDrag,
+    onPointerUp: stopDrag,
+    onPointerCancel: stopDrag,
+  });
 
-  const configs = useMemo(
-    () => ({
+  /* ---------------- save payload ---------------- */
+  const configs = useMemo(() => {
+    // Edit mode: a blank field is NOT sent, so nothing invented overwrites the saved data.
+    const ti = (key, prop, fallback) =>
+      editId && isBlank(elements[key]?.[prop]) ? undefined : numeric(safeElements[key][prop], fallback);
+    const lim = (value, fallback) => (editId && isBlank(value) ? undefined : Number(value) || fallback);
+
+    const templateinfo = { templateWidth: W, templateHeight: H };
+    TEXT_KEYS.forEach((key) => {
+      const f = FIELDS[key];
+      const [defaultSize, defaultWidth] = TEXT_DEFAULTS[key];
+      templateinfo[f.size] = ti(key, "size", defaultSize);
+      templateinfo[f.width] = ti(key, "width", defaultWidth);
+      templateinfo[f.pos] = ti(key, "top", 0);
+      templateinfo[f.left] = ti(key, "left", 0);
+      templateinfo[f.rotate] = ti(key, "rotate", 0);
+    });
+    Object.assign(templateinfo, {
+      templateCircleHeight: ti("hero", "h", 120),
+      templateCirclePosition: ti("hero", "top", 0),
+      templateCircleWidth: ti("hero", "w", 120),
+      templateCircleLeft: ti("hero", "left", 0),
+      templateCircleRotate: ti("hero", "rotate", 0),
+    });
+
+    const hero = safeElements.hero;
+    const isCircle = hero.shape === "circle";
+
+    return {
       fontUrls: [JSON.stringify(fontUrls)],
       cssCode,
       jsCode,
@@ -1319,75 +1519,31 @@ export default function TemplateBuilder() {
         address: lim(meta.addressLimit, 70),
       },
       dateFormatCase: lim(meta.dateFormatCase, 1),
-      templateinfo: {
-        templateWidth: W,
-        templateHeight: H,
-
-        templateNameSize: ti("name", "size", 35),
-        templateNameWidth: ti("name", "width", 80),
-        templateNamePosition: ti("name", "top", 0),
-        templateNameLeft: ti("name", "left", 0),
-        templateNameRotate: ti("name", "rotate", 0),
-
-        templateName2Size: ti("name2", "size", 25),
-        templateName2Width: ti("name2", "width", 80),
-        templateName2Position: ti("name2", "top", 0),
-        templateName2Left: ti("name2", "left", 0),
-        templateName2Rotate: ti("name2", "rotate", 0),
-
-        templateDateTimeSize: ti("date", "size", 20),
-        templateDateTimeWidth: ti("date", "width", 80),
-        templateDateTimePosition: ti("date", "top", 0),
-        templateDateTimeLeft: ti("date", "left", 0),
-        templateDateTimeRotate: ti("date", "rotate", 0),
-
-        templateAddressSize: ti("address", "size", 12),
-        templateAddressWidth: ti("address", "width", 80),
-        templateAddressPosition: ti("address", "top", 0),
-        templateAddressLeft: ti("address", "left", 0),
-        templateAddressRotate: ti("address", "rotate", 0),
-
-        templatedayfontSize: ti("time", "size", 30),
-        templatedayWidth: ti("time", "width", 70),
-        templatedayposition: ti("time", "top", 0),
-        templatedayLeft: ti("time", "left", 0),
-        templatedayRotate: ti("time", "rotate", 0),
-
-        templateCircleHeight: ti("hero", "h", 120),
-        templateCirclePosition: ti("hero", "top", 0),
-        templateCircleWidth: ti("hero", "w", 120),
-        templateCircleLeft: ti("hero", "left", 0),
-        templateCircleRotate: ti("hero", "rotate", 0),
-      },
+      templateinfo,
       addressCase: meta.addressCase,
       monthCase: meta.monthCase,
       nameCase: meta.nameCase,
       name2Case: meta.name2Case,
-      borderColor: safeElements.hero.borderColor,
+      borderColor: hero.borderColor,
       heroImageConfig: {
         // renderer reads cropShape === "round" for circle, otherwise treats it as rect
-        cropShape: safeElements.hero.shape === "circle" ? "round" : "rect",
+        cropShape: isCircle ? "round" : "rect",
         // ratio always follows the real photo box, so the user photo is never stretched
-        cropRatio:
-          safeElements.hero.shape === "circle"
-            ? { width: 1, height: 1 }
-            : {
-                width: Math.max(1, Math.round(numeric(safeElements.hero.w, 120))),
-                height: Math.max(1, Math.round(numeric(safeElements.hero.h, 120))),
-              },
-        cropSize: {
-          height: numeric(safeElements.hero.h, 120),
-          width: numeric(safeElements.hero.w, 120),
-        },
+        cropRatio: isCircle
+          ? { width: 1, height: 1 }
+          : {
+              width: Math.max(1, Math.round(numeric(hero.w, 120))),
+              height: Math.max(1, Math.round(numeric(hero.h, 120))),
+            },
+        cropSize: { height: numeric(hero.h, 120), width: numeric(hero.w, 120) },
       },
       templateId: editId || "",
       newConfigs: "{}",
       // Backend update only $sets keys that are sent. In edit mode an empty string is
       // sent when the box is unchecked, otherwise the old "true" would stay forever.
       ...(meta.isBgRemove ? { isBgRemove: "true" } : editId ? { isBgRemove: "" } : {}),
-    }),
-    [fontUrls, cssCode, jsCode, backgroundFile, existingBgName, editId, meta, W, H, safeElements, elements]
-  );
+    };
+  }, [fontUrls, cssCode, jsCode, backgroundFile, existingBgName, editId, meta, W, H, safeElements, elements]);
 
   // Clear every input / selection back to defaults (used after a successful save)
   const resetAll = useCallback(() => {
@@ -1397,6 +1553,7 @@ export default function TemplateBuilder() {
     setSelected("name");
     setBackgroundFile(null);
     setPreviewFile(null);
+    setPreviewUrl("");
     setBackgroundUrl("");
     setBgCandidates([]);
     setExistingBgName("");
@@ -1422,9 +1579,7 @@ export default function TemplateBuilder() {
       formData.append("category", meta.category.trim());
 
       // Keep nested multipart fields exactly as expected by the existing backend.
-      Object.entries(configs).forEach(([key, value]) => {
-        appendNestedFormData(formData, key, value);
-      });
+      Object.entries(configs).forEach(([key, value]) => appendNestedFormData(formData, key, value));
 
       // In edit mode both images are optional: not sent = old ones stay.
       const imageToPreview = previewFile || backgroundFile;
@@ -1435,9 +1590,7 @@ export default function TemplateBuilder() {
         const extension = imageToPreview.name.match(/\.[a-z0-9]+$/i)?.[0] || ".webp";
         formData.append("previewImage", imageToPreview, `${safeName}${extension}`);
       }
-      if (backgroundFile) {
-        formData.append("bgImage", backgroundFile, backgroundFile.name);
-      }
+      if (backgroundFile) formData.append("bgImage", backgroundFile, backgroundFile.name);
 
       const response = await fetch(editId ? `${UPDATE_URL}/${editId}` : UPLOAD_URL, {
         method: editId ? "PUT" : "POST",
@@ -1448,7 +1601,6 @@ export default function TemplateBuilder() {
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.message || `Server error (${response.status})`);
 
-      console.log("Saved template response:", result);
       if (editId) {
         setMessage("Template update ho gaya ✅");
         router.push(listRoute);
@@ -1464,7 +1616,19 @@ export default function TemplateBuilder() {
   };
 
   const selectedElement = elements[selected];
+  const overlayColor = safeElements.hero.borderColor || DEFAULT_EDIT_BORDER_COLOR; // one `borderColor` for every field
 
+  const resetSelected = () => {
+    const isHero = selected === "hero";
+    updateElement(
+      selected,
+      editId
+        ? { ...(isHero ? makeBlankEls().hero : makeBlankEls()[selected]), on: elements[selected].on }
+        : makeEls()[selected]
+    );
+  };
+
+  /* ---------------- render ---------------- */
   return (
     <div className="tb-page" style={styles.page}>
       <div className="tb-heading">
@@ -1475,9 +1639,7 @@ export default function TemplateBuilder() {
           <button type="button" className="tb-action-button" style={styles.button} onClick={() => router.push(listRoute)}>
             ← All templates
           </button>
-          {loadError && (
-            <span style={{ color: "#b42318", fontWeight: 700, fontSize: 13 }}>{loadError}</span>
-          )}
+          {loadError && <span style={{ color: "#b42318", fontWeight: 700, fontSize: 13 }}>{loadError}</span>}
           {editId && !loadError && (
             <span className="tb-message">
               {loadingTemplate
@@ -1497,13 +1659,7 @@ export default function TemplateBuilder() {
                 <input key={`bg-${fileKey}`} className="tb-field-input" type="file" accept="image/*" onChange={handleBackground} />
               </Field>
               <Field label="Preview image (optional)">
-                <input
-                  key={`preview-${fileKey}`}
-                  className="tb-field-input"
-                  type="file"
-                  accept="image/*"
-                  onChange={(event) => setPreviewFile(event.target.files?.[0] || null)}
-                />
+                <input key={`preview-${fileKey}`} className="tb-field-input" type="file" accept="image/*" onChange={handlePreviewFile} />
               </Field>
               <div className="tb-grid" style={styles.grid}>
                 <Field label="Category">
@@ -1525,27 +1681,27 @@ export default function TemplateBuilder() {
           <section className="tb-panel" style={styles.panel}>
             <b>2. Elements</b>
             <div className="tb-element-tabs">
-              {Object.entries(LABELS).map(([key, label]) => (
+              {visibleKeys.map((key) => (
                 <button
                   key={key}
                   type="button"
                   className={`tb-tab-button ${selected === key ? "is-active" : ""}`}
                   onClick={() => setSelected(key)}
                 >
-                  {label}
+                  {LABELS[key]}
                 </button>
               ))}
             </div>
 
             <div className="tb-show-options">
-              {Object.entries(LABELS).map(([key, label]) => (
+              {visibleKeys.map((key) => (
                 <label key={key} className="tb-check-label">
                   <input
                     type="checkbox"
                     checked={elements[key].on}
                     onChange={(event) => updateElement(key, { on: event.target.checked })}
                   />
-                  Show {label}
+                  Show {LABELS[key]}
                 </label>
               ))}
             </div>
@@ -1556,26 +1712,14 @@ export default function TemplateBuilder() {
                 <PhotoEditor
                   element={selectedElement}
                   onChange={(patch) => updateElement("hero", patch)}
-                  onReset={() =>
-                    updateElement(
-                      "hero",
-                      editId ? { ...makeBlankEls().hero, on: elements.hero.on } : makeEls().hero
-                    )
-                  }
+                  onReset={resetSelected}
                 />
               ) : (
                 <TextEditor
                   elementKey={selected}
                   element={selectedElement}
                   onChange={(patch) => updateElement(selected, patch)}
-                  onReset={() =>
-                    updateElement(
-                      selected,
-                      editId
-                        ? { ...makeBlankEls()[selected], on: elements[selected].on }
-                        : makeEls()[selected]
-                    )
-                  }
+                  onReset={resetSelected}
                 />
               )}
             </div>
@@ -1584,18 +1728,29 @@ export default function TemplateBuilder() {
           <section className="tb-panel" style={styles.panel}>
             <b>3. Template settings</b>
             <div className="tb-grid tb-settings-grid" style={{ ...styles.grid, marginTop: 10 }}>
-              <Field label="Date format case">
-                <input className="tb-field-input" type="text" inputMode="numeric" value={meta.dateFormatCase} onChange={(event) => updateMeta("dateFormatCase", event.target.value)} />
+              <Field label="Date format">
+                <select
+                  className="tb-field-input"
+                  value={meta.dateFormatCase}
+                  onChange={(event) => updateMeta("dateFormatCase", event.target.value)}
+                >
+                  <option value="">-- select format --</option>
+                  {DATE_FORMATS.map((f) => (
+                    <option key={f.value} value={f.value}>
+                      {f.value}. {f.label}
+                    </option>
+                  ))}
+                </select>
               </Field>
-              <Field label="Name character limit">
-                <input className="tb-field-input" type="text" inputMode="numeric" value={meta.nameLimit} onChange={(event) => updateMeta("nameLimit", event.target.value)} />
-              </Field>
-              <Field label="Second name character limit">
-                <input className="tb-field-input" type="text" inputMode="numeric" value={meta.name2Limit} onChange={(event) => updateMeta("name2Limit", event.target.value)} />
-              </Field>
-              <Field label="Address character limit">
-                <input className="tb-field-input" type="text" inputMode="numeric" value={meta.addressLimit} onChange={(event) => updateMeta("addressLimit", event.target.value)} />
-              </Field>
+              {[
+                ["nameLimit", "Name character limit"],
+                ["name2Limit", "Second name character limit"],
+                ["addressLimit", "Address character limit"],
+              ].map(([key, label]) => (
+                <Field key={key} label={label}>
+                  <input className="tb-field-input" type="text" inputMode="numeric" value={meta[key]} onChange={(event) => updateMeta(key, event.target.value)} />
+                </Field>
+              ))}
               {[
                 ["nameCase", "Name case"],
                 ["name2Case", "Second name case"],
@@ -1614,9 +1769,23 @@ export default function TemplateBuilder() {
               ))}
             </div>
             <label className="tb-check-label tb-bg-remove">
+              <input type="checkbox" checked={meta.dateSplit} onChange={(event) => toggleDateSplit(event.target.checked)} />
+              Month / Date / Year alag alag (3 separate elements, har ek ki apni position, size aur font)
+            </label>
+            {meta.dateSplit && (
+              <div className="tb-message" style={{ margin: "6px 0 0" }}>
+                Alag alag mode mein sab formats chalte hain. Jis format mein year nahi hota (3 aur 5), usme Year element khali rahega. Elements section mein ab Date (day), Month aur Year ke tabs dikhenge.
+              </div>
+            )}
+            <label className="tb-check-label tb-bg-remove">
               <input type="checkbox" checked={meta.isBgRemove} onChange={(event) => updateMeta("isBgRemove", event.target.checked)} />
               Remove user photo background
             </label>
+            <div style={{ marginTop: 14, maxWidth: 360 }}>
+              <Field label="borderColor (sab fields ka border, invite page mein bhi yahi dikhega)">
+                <ColorField value={elements.hero.borderColor} onChange={(value) => updateElement("hero", { borderColor: value })} />
+              </Field>
+            </div>
           </section>
 
           <section className="tb-panel" style={styles.panel}>
@@ -1651,6 +1820,28 @@ export default function TemplateBuilder() {
         </div>
 
         <aside className="tb-preview-column">
+          {previewUrl && (
+            <div style={{ marginBottom: 14 }}>
+              <div className="tb-preview-help" style={{ marginBottom: 6 }}>
+                Reference preview image — isko dekh ke neeche live preview mein elements set karo
+              </div>
+              <img
+                src={previewUrl}
+                alt="Reference preview"
+                draggable={false}
+                style={{
+                  display: "block",
+                  width: previewWidth,
+                  maxWidth: "100%",
+                  height: "auto",
+                  borderRadius: 5,
+                  border: "1px solid #e6e8f0",
+                  background: "#e4e7ec",
+                }}
+              />
+            </div>
+          )}
+
           <div className="tb-preview-help">
             Live preview — element ko drag karke move karo. Border text ke size ke hisaab se apne aap chhota/bada hota hai. Side handles se sirf max width set hoti hai (isse lamba text wrap hoga).
           </div>
@@ -1670,7 +1861,8 @@ export default function TemplateBuilder() {
               touchAction: "none",
             }}
           >
-            <style>{previewCss}</style>
+            {/* span:empty hides unused date parts so there is no extra gap */}
+            <style>{`${previewCss}\n.tb-preview .date-row span:empty{display:none;}`}</style>
 
             {backgroundUrl && (
               <img
@@ -1684,9 +1876,7 @@ export default function TemplateBuilder() {
                     setBackgroundUrl(bgCandidates[0]);
                     setBgCandidates(bgCandidates.slice(1));
                   } else {
-                    setLoadError(
-                      `Background image load nahi hui. Try kiye gaye URL: ${bgTriedRef.current.join("  |  ")}`
-                    );
+                    setLoadError(`Background image load nahi hui. Try kiye gaye URL: ${bgTriedRef.current.join("  |  ")}`);
                   }
                 }}
                 style={{
@@ -1705,42 +1895,24 @@ export default function TemplateBuilder() {
               dangerouslySetInnerHTML={{ __html: previewHtml }}
             />
 
-            {Object.keys(LABELS).map((key) => {
+            {visibleKeys.map((key) => {
               const element = safeElements[key];
               if (!element.on) return null;
 
-              let width;
-              let height;
-              if (key === "hero") {
-                width = numeric(element.w, 120) * scale;
-                height = numeric(element.h, 120) * scale;
-              } else {
-                // real rendered size of the text (auto-fit)
-                width = boxes[key]?.w ?? previewWidth * 0.5;
-                height = boxes[key]?.h ?? 30;
-              }
-
-              // element is centered on the template, then shifted by `left`
-              const left = (previewWidth - width) / 2 + numeric(element.left, 0) * scale;
-              const top = numeric(element.top, 0) * scale;
-              const active = selected === key;
               const isHero = key === "hero";
-              const showVertical = isHero && element.shape !== "circle";
+              const box = boxes[key];
+              const width = box?.w ?? (isHero ? numeric(element.w, 120) * scale : previewWidth * 0.5);
+              const height = box?.h ?? (isHero ? numeric(element.h, 120) * scale : 30);
 
-              const realW = isHero
-                ? numeric(element.w, 0)
-                : round1(width / scale);
-              const realH = isHero
-                ? numeric(element.h, 0)
-                : round1(height / scale);
+              // exactly on top of the rendered element (centre taken from the real DOM)
+              const left = box ? box.cx - width / 2 : (previewWidth - width) / 2 + numeric(element.left, 0) * scale;
+              const top = box ? box.cy - height / 2 : numeric(element.top, 0) * scale;
+              const active = selected === key;
 
               return (
                 <div
                   key={key}
-                  onPointerDown={(event) => startDrag(event, key, "move")}
-                  onPointerMove={moveDrag}
-                  onPointerUp={stopDrag}
-                  onPointerCancel={stopDrag}
+                  {...dragProps(key, "move")}
                   style={{
                     position: "absolute",
                     left,
@@ -1753,53 +1925,26 @@ export default function TemplateBuilder() {
                     touchAction: "none",
                     transform: `rotate(${numeric(element.rotate, 0)}deg)`,
                     transformOrigin: "center center",
-                    outline: active ? "1.5px dashed #2e90fa" : "1px dashed rgba(46,144,250,.25)",
-                    background: active ? "rgba(46,144,250,.04)" : "transparent",
+                    outline: active
+                      ? `1.5px dashed ${overlayColor}`
+                      : `1px dashed color-mix(in srgb, ${overlayColor} 35%, transparent)`,
+                    background: active ? `color-mix(in srgb, ${overlayColor} 6%, transparent)` : "transparent",
                   }}
                 >
-                  {active && (
-                    <span
-                      style={{
-                        position: "absolute",
-                        top: -20,
-                        left: 0,
-                        padding: "2px 5px",
-                        fontSize: 10,
-                        color: "#fff",
-                        background: "#2e90fa",
-                        borderRadius: 3,
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {LABELS[key]} · Top: {numeric(element.top, 0)} · Left: {numeric(element.left, 0)} ·{" "}
-                      {realW}×{realH}px · {numeric(element.rotate, 0)}°
-                    </span>
-                  )}
-
+                  {/* Invisible edge strips: no visible handle, drag still resizes (cursor shows it) */}
                   {active &&
                     ["left", "right"].map((side) => (
                       <div
                         key={side}
-                        title={
-                          isHero
-                            ? `Drag ${side} edge to resize width`
-                            : `Drag ${side} edge to set max width`
-                        }
-                        onPointerDown={(event) => startDrag(event, key, `resize-${side}`)}
-                        onPointerMove={moveDrag}
-                        onPointerUp={stopDrag}
-                        onPointerCancel={stopDrag}
+                        title={isHero ? `Drag ${side} edge to resize width` : `Drag ${side} edge to set max width`}
+                        {...dragProps(key, `resize-${side}`)}
                         style={{
                           position: "absolute",
-                          top: "50%",
+                          top: 0,
+                          bottom: 0,
                           [side]: -6,
-                          transform: "translateY(-50%)",
                           width: 12,
-                          height: 34,
-                          borderRadius: 5,
-                          border: "2px solid #fff",
-                          background: "#2563eb",
-                          boxShadow: "0 0 0 1px #2563eb",
+                          background: "transparent",
                           cursor: "ew-resize",
                           touchAction: "none",
                           zIndex: 20,
@@ -1808,26 +1953,20 @@ export default function TemplateBuilder() {
                     ))}
 
                   {active &&
-                    showVertical &&
+                    isHero &&
+                    element.shape !== "circle" &&
                     ["top", "bottom"].map((side) => (
                       <div
                         key={side}
                         title={`Drag ${side} edge to resize height`}
-                        onPointerDown={(event) => startDrag(event, key, `resize-${side}`)}
-                        onPointerMove={moveDrag}
-                        onPointerUp={stopDrag}
-                        onPointerCancel={stopDrag}
+                        {...dragProps(key, `resize-${side}`)}
                         style={{
                           position: "absolute",
-                          left: "50%",
+                          left: 0,
+                          right: 0,
                           [side]: -6,
-                          transform: "translateX(-50%)",
-                          width: 34,
                           height: 12,
-                          borderRadius: 5,
-                          border: "2px solid #fff",
-                          background: "#2563eb",
-                          boxShadow: "0 0 0 1px #2563eb",
+                          background: "transparent",
                           cursor: "ns-resize",
                           touchAction: "none",
                           zIndex: 20,
