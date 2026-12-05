@@ -95,6 +95,20 @@ const DATE_FORMATS = [
 // "Month / Date / Year alag alag" mode: day, month and year become three separate elements
 const SPLIT_KEYS = ["day", "month", "year"];
 
+// Which split parts exist for each date format (formats 3 and 5 have no year)
+const SPLIT_PARTS_BY_FORMAT = {
+  "1": ["day", "month", "year"],
+  "2": ["day", "month", "year"],
+  "3": ["day", "month"],
+  "4": ["day", "month", "year"],
+  "5": ["day", "month"],
+  "6": ["day", "month", "year"],
+  "7": ["day", "month", "year"],
+};
+
+const getSplitParts = (formatCase) =>
+  SPLIT_PARTS_BY_FORMAT[String(formatCase)] || SPLIT_KEYS;
+
 /* ------------------------------------------------------------------
    Small helpers
 ------------------------------------------------------------------- */
@@ -1158,22 +1172,43 @@ export default function TemplateBuilder() {
   const H = numeric(size.h, 416);
   const scale = previewWidth / Math.max(1, W);
 
-  // Always-valid copy of elements (kept inside the template)
+  // Always-valid copy of elements (kept inside the template).
+  // Unused date parts are switched off here, so css / js / fonts / save payload / overlay
+  // all drop them automatically.
   const safeElements = useMemo(() => {
     const out = Object.fromEntries(
       Object.entries(elements).map(([key, el]) => [key, constrainEl(key, el, W, H)])
     );
-  
-    if (meta.dateSplit) out.date = { ...out.date, on: false };
-    else SPLIT_KEYS.forEach((key) => { out[key] = { ...out[key], on: false }; });
-    return out;
-  }, [elements, W, H, meta.dateSplit]);
 
-  // which elements are shown as tabs / overlay boxes
-  const visibleKeys = useMemo(
-    () => Object.keys(LABELS).filter((key) => (meta.dateSplit ? key !== "date" : !SPLIT_KEYS.includes(key))),
-    [meta.dateSplit]
-  );
+    if (meta.dateSplit) {
+      out.date = { ...out.date, on: false };
+      const allowed = getSplitParts(meta.dateFormatCase);
+      SPLIT_KEYS.forEach((key) => {
+        if (!allowed.includes(key)) out[key] = { ...out[key], on: false };
+      });
+    } else {
+      SPLIT_KEYS.forEach((key) => {
+        out[key] = { ...out[key], on: false };
+      });
+    }
+    return out;
+  }, [elements, W, H, meta.dateSplit, meta.dateFormatCase]);
+
+  // which elements are shown as tabs / overlay boxes / "Show" checkboxes
+  const visibleKeys = useMemo(() => {
+    const allowed = getSplitParts(meta.dateFormatCase);
+    return Object.keys(LABELS).filter((key) => {
+      if (!meta.dateSplit) return !SPLIT_KEYS.includes(key);
+      if (key === "date") return false;
+      if (SPLIT_KEYS.includes(key)) return allowed.includes(key);
+      return true;
+    });
+  }, [meta.dateSplit, meta.dateFormatCase]);
+
+  // If the selected tab got hidden (e.g. Year tab, then format 3 / 5 chosen), move to a visible one
+  useEffect(() => {
+    if (!visibleKeys.includes(selected)) setSelected(visibleKeys[0] || "name");
+  }, [visibleKeys, selected]);
 
   const fontUrls = useMemo(() => FONT_URLS(safeElements), [safeElements]);
   const cssCode = useMemo(() => buildCss(safeElements), [safeElements]);
@@ -1489,6 +1524,10 @@ export default function TemplateBuilder() {
 
     const templateinfo = { templateWidth: W, templateHeight: H };
     TEXT_KEYS.forEach((key) => {
+      // split part that this date format does not use (e.g. year for formats 3 / 5):
+      // don't save its fields
+      if (meta.dateSplit && SPLIT_KEYS.includes(key) && !safeElements[key].on) return;
+
       const f = FIELDS[key];
       const [defaultSize, defaultWidth] = TEXT_DEFAULTS[key];
       templateinfo[f.size] = ti(key, "size", defaultSize);
@@ -1774,7 +1813,7 @@ export default function TemplateBuilder() {
             </label>
             {meta.dateSplit && (
               <div className="tb-message" style={{ margin: "6px 0 0" }}>
-                Alag alag mode mein sab formats chalte hain. Jis format mein year nahi hota (3 aur 5), usme Year element khali rahega. Elements section mein ab Date (day), Month aur Year ke tabs dikhenge.
+                Alag alag mode mein sab formats chalte hain. Jis format mein year nahi hota (3 aur 5), usme Year element generated code, tabs aur save data se hat jata hai. Elements section mein ab Date (day), Month{getSplitParts(meta.dateFormatCase).includes("year") ? " aur Year" : ""} ke tabs dikhenge.
               </div>
             )}
             <label className="tb-check-label tb-bg-remove">
