@@ -350,8 +350,19 @@ const CallChecklistContent = ({ open, onClose, data = null, cancleBtnColor="#000
             })}
           </div>
 
+        {/* Event */}
+        <div className="add-event">
+          <div className="label-heading">Add Event</div>
+          <SearchWithDropDown
+            options={eventList}
+            selectedValue={eventName}
+            onChange={setEventName}
+            placeholder="Search event..."
+          />
+        </div>
+
         {/* Items Unverified */}
-        <div className="label-heading">Get the items unverified</div>
+        <div className="label-heading">Get the items unverified (Rough images)</div>
 
         <div className="checkbox-container">
           {["Welcome Board", "Flex Design", "Cutouts", "Sequined Color", "Cake Table flex"].map(item => {
@@ -437,18 +448,6 @@ const CallChecklistContent = ({ open, onClose, data = null, cancleBtnColor="#000
           >
             Upload All
           </button>
-
-
-          {/* Event */}
-          <div className="add-event">
-            <div className="label-heading">Add Event</div>
-            <SearchWithDropDown
-              options={eventList}
-              selectedValue={eventName}
-              onChange={setEventName}
-              placeholder="Search event..."
-            />
-          </div>
 
           {/* Bottom Checkboxes */}
           {Object.entries(keyMap).map(([label, stateKey]) => (
