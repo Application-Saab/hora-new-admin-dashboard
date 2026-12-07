@@ -32,6 +32,33 @@ const DEFAULT_SIZE = { w: 377, h: 416 };
 // Fallback only (when no border color is set yet). The real color is `configs.borderColor`.
 const DEFAULT_EDIT_BORDER_COLOR = "#e11d48";
 
+// Preview-only defaults for the Date / Time inputs (never saved to the database)
+const DEFAULT_PREVIEW_DATE = "2026-06-12"; // yyyy-mm-dd (what <input type="date"> gives)
+const DEFAULT_PREVIEW_TIME = "19:30"; // HH:mm (what <input type="time"> gives)
+
+// Category dropdown list. Add / remove names here to match your categories.
+const CATEGORIES = [
+  "Birthday",
+  "Wedding",
+  "Baptism",
+  "Anniversary",
+  "Baby Shower",
+  "Engagement",
+  "Housewarming",
+  "Naming Ceremony",
+  "Graduation",
+  "Festival",
+  "Other",
+];
+
+// Dropdown options for Name case / Second name case / Address case / Month case
+const CASE_OPTIONS = [
+  { value: "default", label: "Default (as typed)" },
+  { value: "upper", label: "UPPER CASE" },
+  { value: "lower", label: "lower case" },
+  { value: "title", label: "Title Case" },
+];
+
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 const getToken = () => {
@@ -82,6 +109,18 @@ function splitDateParts(dateString, caseNo) {
   }
 }
 
+// "19:30" (from <input type="time">) -> "07:30 PM"
+function formatTime(timeString) {
+  const match = /^(\d{1,2}):(\d{2})/.exec(String(timeString || "").trim());
+  if (!match) return "";
+  const hours = Number(match[1]);
+  const minutes = match[2];
+  if (!Number.isFinite(hours) || hours > 23) return "";
+  const suffix = hours >= 12 ? "PM" : "AM";
+  const hour12 = hours % 12 === 0 ? 12 : hours % 12;
+  return `${String(hour12).padStart(2, "0")}:${minutes} ${suffix}`;
+}
+
 const DATE_FORMATS = [
   { value: "1", label: "January 05, 2024" },
   { value: "2", label: "05 January 2024" },
@@ -108,6 +147,10 @@ const SPLIT_PARTS_BY_FORMAT = {
 
 const getSplitParts = (formatCase) =>
   SPLIT_PARTS_BY_FORMAT[String(formatCase)] || SPLIT_KEYS;
+
+// Only the numeric format (4) gets a separator: 10-02-2027. Every other format stays as it is.
+const SEPARATOR_FORMAT = "4";
+const DATE_SEPARATOR = "-";
 
 /* ------------------------------------------------------------------
    Small helpers
@@ -236,7 +279,7 @@ const DEFAULT_TEXT = {
   letterSpacing: 0,
   lineHeight: 1.2,
   opacity: 1,
-  shadow: false,
+  shadowSize: 0,
   strokeWidth: 0,
   strokeColor: "#ffffff",
   rotate: 0,
@@ -283,7 +326,7 @@ const BLANK_TEXT = {
   letterSpacing: "",
   lineHeight: "",
   opacity: "",
-  shadow: false,
+  shadowSize: "",
   strokeWidth: "",
   strokeColor: "",
   rotate: "",
@@ -329,6 +372,9 @@ const makeMeta = () => ({
   addressLimit: "70",
   name2Case: "upper",
   isBgRemove: false,
+  // preview only (not saved)
+  previewDate: DEFAULT_PREVIEW_DATE,
+  previewTime: DEFAULT_PREVIEW_TIME,
 });
 
 /*
@@ -421,7 +467,12 @@ const buildTextShadow = (element) => {
     });
   }
 
-  if (element.shadow) parts.push("0 1px 4px rgba(0,0,0,.35)");
+  // Shadow: `shadowSize` = blur in px (typed by the user, 0 = off). Offset is size / 4.
+  const shadowSize = numeric(element.shadowSize, 0);
+  if (shadowSize > 0) {
+    const offset = Math.round((shadowSize / 4) * 100) / 100;
+    parts.push(`0 calc(${offset}px * var(--s, 1)) calc(${shadowSize}px * var(--s, 1)) rgba(0,0,0,.35)`);
+  }
   return parts.join(", ");
 };
 
@@ -465,7 +516,16 @@ const textCss = (className, element, withPos = false) => {
   return `.${className} {\n${rules.map((rule) => `  ${rule}`).join("\n")}\n}`;
 };
 
-const buildCss = (els) => {
+/*
+  `sep` = date separator ("-", "/", "."  or "").
+  - split mode: every split part (except the right-most one on screen) gets a
+    `::after` separator. It is position:absolute, so the element's centre never moves.
+  - normal mode: separator spans are put inside .date-row (see buildJs).
+  Nothing here needs a change in the renderer: it all lives inside cssCode / jsCode.
+*/
+const SPLIT_CLASS = { day: "date-day", month: "date-month", year: "date-year" };
+
+const buildCss = (els, sep = "") => {
   const css = [
     `.invite-wrapper {
   position: relative;
@@ -534,7 +594,7 @@ const buildCss = (els) => {
   justify-content: center;
   align-items: center;
   flex-wrap: wrap;
-  gap: calc(8px * var(--s, 1));
+  gap: calc(${sep ? 2 : 8}px * var(--s, 1));
   text-align: center;
   line-height: ${numeric(date.lineHeight, 1.2)};
   opacity: ${numeric(date.opacity, 1)};
@@ -546,16 +606,32 @@ const buildCss = (els) => {
 }`);
   }
 
-  if (els.day.on) css.push(textCss("date-day", els.day, true));
-  if (els.month.on) css.push(textCss("date-month", els.month, true));
-  if (els.year.on) css.push(textCss("date-year", els.year, true));
+  // split date parts (+ separator after every part except the right-most one on screen)
+  const splitOrder = SPLIT_KEYS.filter((key) => els[key].on).sort(
+    (a, b) => numeric(els[a].left, 0) - numeric(els[b].left, 0)
+  );
+  SPLIT_KEYS.forEach((key) => {
+    if (!els[key].on) return;
+    css.push(textCss(SPLIT_CLASS[key], els[key], true));
+  });
+  // separator is a real <span> inside the element (works in preview, invite page and download)
+  if (sep && splitOrder.length > 1) {
+    css.push(`.date-sep-abs {
+  position: absolute;
+  left: 100%;
+  top: 0;
+  padding-left: calc(2px * var(--s, 1));
+  white-space: nowrap;
+}`);
+  }
+
   if (els.time.on) css.push(textCss("time", els.time));
   if (els.address.on) css.push(textCss("address", els.address));
 
   return css.join("\n");
 };
 
-const buildJs = (els) => {
+const buildJs = (els, sep = "") => {
   const rows = [];
 
   if (els.name.on) {
@@ -570,15 +646,27 @@ const buildJs = (els) => {
 </div>`);
   }
   if (els.date.on) {
-    rows.push(`<div class="date-row editable editborder" data-field="date" style="top:{{dateTimePosition}}px;font-size:{{dateTimeFontSize}}px;">
-<span class="month">{{month}}</span>
+    // With a separator the order is always day SEP month SEP year.
+    // The separator span has class "month date-sep" so it gets the same font / color / stroke.
+    const s = sep ? `<span class="month date-sep">${sep}</span>` : "";
+    const parts = sep
+      ? `<span class="day">{{day}}</span>${s}<span class="month">{{month}}</span>${s}<span class="month">{{year}}</span>`
+      : `<span class="month">{{month}}</span>
 <span class="day">{{day}}</span>
-<span class="month">{{year}}</span>
+<span class="month">{{year}}</span>`;
+    rows.push(`<div class="date-row editable editborder" data-field="date" style="top:{{dateTimePosition}}px;font-size:{{dateTimeFontSize}}px;">
+${parts}
 </div>`);
   }
-  if (els.day.on) rows.push(`<div class="date-day editable editborder" data-field="day">{{day}}</div>`);
-  if (els.month.on) rows.push(`<div class="date-month editable editborder" data-field="month">{{month}}</div>`);
-  if (els.year.on) rows.push(`<div class="date-year editable editborder" data-field="year">{{year}}</div>`);
+  // split parts: separator goes after every part except the right-most one on screen
+  const splitOrder = SPLIT_KEYS.filter((key) => els[key].on).sort(
+    (a, b) => numeric(els[a].left, 0) - numeric(els[b].left, 0)
+  );
+  const lastSplit = splitOrder[splitOrder.length - 1];
+  const tail = (key) => (sep && key !== lastSplit ? `<span class="date-sep-abs">${sep}</span>` : "");
+  if (els.day.on) rows.push(`<div class="date-day editable editborder" data-field="day">{{day}}${tail("day")}</div>`);
+  if (els.month.on) rows.push(`<div class="date-month editable editborder" data-field="month">{{month}}${tail("month")}</div>`);
+  if (els.year.on) rows.push(`<div class="date-year editable editborder" data-field="year">{{year}}${tail("year")}</div>`);
   if (els.time.on) {
     rows.push(`<div class="time editable editborder" data-field="time" style="top:{{dayPosition}}px;font-size:{{dayFontSize}}px;">${els.time.prefix || ""}{{time}}</div>`);
   }
@@ -604,7 +692,6 @@ const styles = {
     fontFamily: "Inter, Arial, sans-serif",
     color: "#20243a",
     background: "#f5f6fb",
-    minHeight: "100vh",
   },
   layout: {
     display: "grid",
@@ -781,12 +868,13 @@ const TextEditor = ({ elementKey, element, onChange, onReset }) => {
         {n("Opacity (0-1)", "opacity")}
       </div>
 
-      <div className="tb-editor-section-title">Stroke (text outline)</div>
+      <div className="tb-editor-section-title">Stroke (text outline) &amp; Shadow</div>
       <div style={styles.grid}>
         {n("Stroke width (px, 0 = off)", "strokeWidth")}
         <Field label="Stroke color (hex paste kar sakte ho)">
           <ColorField value={element.strokeColor} onChange={(value) => onChange({ strokeColor: value })} />
         </Field>
+        {n("Shadow (px likho, 0 = off)", "shadowSize")}
       </div>
 
       {n(`${fields.rotate} (degrees)`, "rotate")}
@@ -794,9 +882,6 @@ const TextEditor = ({ elementKey, element, onChange, onReset }) => {
       <div style={{ display: "flex", gap: 16 }}>
         <label className="tb-check-label">
           <input type="checkbox" checked={!!element.italic} onChange={(event) => onChange({ italic: event.target.checked })} /> Italic
-        </label>
-        <label className="tb-check-label">
-          <input type="checkbox" checked={!!element.shadow} onChange={(event) => onChange({ shadow: event.target.checked })} /> Shadow
         </label>
       </div>
 
@@ -895,7 +980,13 @@ const parseTextStyle = (block) => {
   out.italic = /font-style:\s*italic/.test(block);
 
   const shadowValue = getProp(block, "text-shadow");
-  out.shadow = shadowValue.includes("rgba(0,0,0,.35)");
+  // new format: 0 calc(Ypx * var(--s, 1)) calc(Bpx * var(--s, 1)) rgba(0,0,0,.35)
+  // old format: 0 1px 4px rgba(0,0,0,.35)
+  const shadowHit =
+    shadowValue.match(
+      /0\s+calc\((-?[\d.]+)px \* var\(--s, 1\)\)\s+calc\(([\d.]+)px \* var\(--s, 1\)\)\s+rgba\(0,\s*0,\s*0,\s*\.35\)/
+    ) || shadowValue.match(/0\s+(-?[\d.]+)px\s+([\d.]+)px\s+rgba\(0,\s*0,\s*0,\s*\.35\)/);
+  out.shadowSize = shadowHit ? Number(shadowHit[2]) : 0;
 
   let maxRadius = 0;
   let strokeColor = "";
@@ -1050,6 +1141,9 @@ const configsToBuilderState = (template) => {
     name2Limit: str(cfg.charLimits?.name2),
     addressLimit: str(cfg.charLimits?.address),
     isBgRemove: cfg.isBgRemove === true || cfg.isBgRemove === "true",
+    // preview only (not saved)
+    previewDate: DEFAULT_PREVIEW_DATE,
+    previewTime: DEFAULT_PREVIEW_TIME,
   };
 
   const bgImageName = cfg.bgImageName || template.bgImageName || "";
@@ -1102,7 +1196,7 @@ export default function TemplateBuilder() {
   const rafRef = useRef(0);
 
   useEffect(() => {
-    const updateWidth = () => setPreviewWidth(Math.min(480, window.innerWidth - 32));
+    const updateWidth = () => setPreviewWidth(Math.min(480, window.innerWidth) - 16);
     updateWidth();
     window.addEventListener("resize", updateWidth);
     return () => window.removeEventListener("resize", updateWidth);
@@ -1210,9 +1304,15 @@ export default function TemplateBuilder() {
     if (!visibleKeys.includes(selected)) setSelected(visibleKeys[0] || "name");
   }, [visibleKeys, selected]);
 
+  // Separator only for the numeric format (4), in both normal and split mode
+  const dateSep = useMemo(
+    () => (String(meta.dateFormatCase) === SEPARATOR_FORMAT ? DATE_SEPARATOR : ""),
+    [meta.dateFormatCase]
+  );
+
   const fontUrls = useMemo(() => FONT_URLS(safeElements), [safeElements]);
-  const cssCode = useMemo(() => buildCss(safeElements), [safeElements]);
-  const jsCode = useMemo(() => buildJs(safeElements), [safeElements]);
+  const cssCode = useMemo(() => buildCss(safeElements, dateSep), [safeElements, dateSep]);
+  const jsCode = useMemo(() => buildJs(safeElements, dateSep), [safeElements, dateSep]);
   // --s is set on the preview container, so no manual scaling is needed here
   const previewCss = useMemo(() => scopeCss(cssCode, ".tb-preview"), [cssCode]);
 
@@ -1286,10 +1386,12 @@ export default function TemplateBuilder() {
 
   const previewHtml = useMemo(() => {
     // Date shown in the preview follows the selected "Date format" dropdown
+    // and the Preview date / Preview time inputs (preview only, never saved).
     const previewFormat = meta.dateFormatCase || "6";
+    const previewDate = meta.previewDate || DEFAULT_PREVIEW_DATE;
     const formatted = meta.dateSplit
-      ? splitDateParts("2026-06-12", previewFormat)
-      : dateFormatter("2026-06-12", previewFormat);
+      ? splitDateParts(previewDate, previewFormat)
+      : dateFormatter(previewDate, previewFormat);
     const dateParts =
       typeof formatted === "object" && formatted
         ? { day: formatted.day, month: formatted.month, year: String(formatted.year) }
@@ -1317,7 +1419,7 @@ export default function TemplateBuilder() {
       name: text("name", "nameCase", "nameLimit", "Name"),
       name2: text("name2", "name2Case", "name2Limit", "Name 2"),
       address: text("address", "addressCase", "addressLimit", "Address"),
-      time: "07:30 PM",
+      time: formatTime(meta.previewTime) || formatTime(DEFAULT_PREVIEW_TIME),
       day: dateParts.day,
       month: applyCase(dateParts.month, meta.monthCase),
       year: dateParts.year,
@@ -1690,7 +1792,7 @@ export default function TemplateBuilder() {
       </div>
 
       <div className="tb-layout" style={styles.layout}>
-        <div>
+        <div className="tb-form-column">
           <section className="tb-panel" style={styles.panel}>
             <b>1. Template files and details</b>
             <div className="tb-form-stack">
@@ -1702,7 +1804,21 @@ export default function TemplateBuilder() {
               </Field>
               <div className="tb-grid" style={styles.grid}>
                 <Field label="Category">
-                  <input className="tb-field-input" value={meta.category} onChange={(event) => updateMeta("category", event.target.value)} />
+                  <select
+                    className="tb-field-input"
+                    value={meta.category}
+                    onChange={(event) => updateMeta("category", event.target.value)}
+                  >
+                    {isBlank(meta.category) && <option value="">-- select category --</option>}
+                    {!isBlank(meta.category) && !CATEGORIES.includes(meta.category) && (
+                      <option value={meta.category}>{meta.category}</option>
+                    )}
+                    {CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
                 </Field>
                 <Field label="Template name (optional)">
                   <input className="tb-field-input" value={meta.templateName} onChange={(event) => updateMeta("templateName", event.target.value)} placeholder="baptism6" />
@@ -1712,6 +1828,22 @@ export default function TemplateBuilder() {
                 </Field>
                 <Field label="Template height">
                   <NumberField value={size.h} onChange={(value) => setSize((previous) => ({ ...previous, h: value }))} />
+                </Field>
+                <Field label="Preview date (database mein save nahi hota)">
+                  <input
+                    className="tb-field-input"
+                    type="date"
+                    value={meta.previewDate}
+                    onChange={(event) => updateMeta("previewDate", event.target.value)}
+                  />
+                </Field>
+                <Field label="Preview time (database mein save nahi hota)">
+                  <input
+                    className="tb-field-input"
+                    type="time"
+                    value={meta.previewTime}
+                    onChange={(event) => updateMeta("previewTime", event.target.value)}
+                  />
                 </Field>
               </div>
             </div>
@@ -1796,14 +1928,19 @@ export default function TemplateBuilder() {
                 ["addressCase", "Address case"],
                 ["monthCase", "Month case"],
               ].map(([key, label]) => (
-                <Field key={key} label={`${label} (default / upper / lower / title)`}>
-                  <input
+                <Field key={key} label={label}>
+                  <select
                     className="tb-field-input"
-                    type="text"
                     value={meta[key]}
-                    placeholder="default, upper, lower, title"
-                    onChange={(event) => updateMeta(key, event.target.value.trim().toLowerCase())}
-                  />
+                    onChange={(event) => updateMeta(key, event.target.value)}
+                  >
+                    {isBlank(meta[key]) && <option value="">-- select --</option>}
+                    {CASE_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
                 </Field>
               ))}
             </div>
@@ -1900,8 +2037,8 @@ export default function TemplateBuilder() {
               touchAction: "none",
             }}
           >
-            {/* span:empty hides unused date parts so there is no extra gap */}
-            <style>{`${previewCss}\n.tb-preview .date-row span:empty{display:none;}`}</style>
+            {/* Same as the website: css only, no extra rules (empty date spans keep their gap) */}
+            <style>{previewCss}</style>
 
             {backgroundUrl && (
               <img
