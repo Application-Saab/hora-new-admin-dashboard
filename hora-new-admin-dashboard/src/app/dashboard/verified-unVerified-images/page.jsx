@@ -65,6 +65,9 @@ export default function DesignImagesPage() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
 
+    const [shareLink, setShareLink] = useState("");
+    const [copied, setCopied] = useState(false);
+
     // Image preview
     const [previewImage, setPreviewImage] = useState(null);
 
@@ -128,6 +131,41 @@ export default function DesignImagesPage() {
         }
     }, [page, limit, appliedFilters]);
 
+
+    useEffect(() => {
+        const params = new URLSearchParams();
+
+        if (appliedFilters.orderId) {
+            params.set("orderId", appliedFilters.orderId -10800);
+        }
+
+        if (appliedFilters.designName) {
+            params.set("designName", appliedFilters.designName);
+        }
+
+        if (appliedFilters.itemNames.length > 0) {
+            params.set("itemNames", appliedFilters.itemNames.join(","));
+        }
+
+        const query = params.toString();
+
+        setShareLink(
+            `https://horaservices.com/item-verification${query ? `?${query}` : ""}`
+        );
+    }, [appliedFilters]);
+
+
+
+    const handleCopyLink = async () => {
+        try {
+            await navigator.clipboard.writeText(shareLink);
+            setCopied(true);
+
+            setTimeout(() => setCopied(false), 2000);
+        } catch (error) {
+            alert("Unable to copy link");
+        }
+    };
 
     // Fetch decoration suggestions
     const fetchProducts = async () => {
@@ -467,18 +505,6 @@ export default function DesignImagesPage() {
                             />
                         </div>
 
-                        {/* Design Name */}
-                        {/* <div className="design-filter-field design-name-field">
-                            <label>Decoration Name</label>
-
-                            <input
-                                type="text"
-                                placeholder="Search decoration name"
-                                value={designName}
-                                onChange={(e) => setDesignName(e.target.value)}
-                            />
-                        </div> */}
-
 
                         {/* Decoration Name Autocomplete */}
                         <div className="design-filter-field design-name-field">
@@ -621,6 +647,30 @@ export default function DesignImagesPage() {
                             </div>
                         </div>
 
+
+                        {/* Share Link */}
+                        {shareLink && (
+                            <div className="design-filter-field item-filter-field">
+                                <label>Share Design Images Link</label>
+
+                                <div className="design-share-link-row">
+                                    <input
+                                        type="text"
+                                        value={shareLink}
+                                        readOnly
+                                        onClick={(e) => e.target.select()}
+                                    />
+
+                                    <button
+                                        type="button"
+                                        onClick={handleCopyLink}
+                                    >
+                                        {copied ? "Copied!" : "Copy Link"}
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
                     </div>
 
                     {/* Selected item chips */}
@@ -661,6 +711,7 @@ export default function DesignImagesPage() {
 
                 </form>
             </div>
+
 
             {/* Orders */}
             {loading ? (
