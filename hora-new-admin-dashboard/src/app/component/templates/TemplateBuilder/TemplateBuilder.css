@@ -199,6 +199,10 @@
   min-width: 0;
 }
 
+.tb-form-column {
+  min-width: 0;
+}
+
 .tb-preview-help,
 .tb-preview-size {
   color: #667085;
@@ -217,6 +221,57 @@
   color: #292d45;
   font-size: 14px;
   letter-spacing: -0.01em;
+}
+
+/*
+  Desktop scrolling:
+  - the WHOLE PAGE scrolls (normal browser scroll bar on the right)
+  - the form column and the preview column ALSO scroll on their own
+  - when a column reaches its end, the wheel keeps going and scrolls the page
+    (overscroll-behavior: auto, no "contain")
+*/
+@media (min-width: 901px) {
+  .tb-page {
+    display: block;
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+
+  .tb-heading {
+    flex: none;
+  }
+
+  .tb-layout {
+    /* fixed height = the two columns scroll inside; page is taller, so the page scrolls too */
+    height: calc(100vh - 32px);
+    min-height: 520px;
+    align-items: stretch !important;
+  }
+
+  .tb-form-column,
+  .tb-preview-column {
+    height: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: auto;
+    padding-right: 6px;
+    padding-bottom: 80px;
+    scrollbar-width: thin;
+    scrollbar-color: #c9cde0 transparent;
+  }
+
+  .tb-form-column::-webkit-scrollbar,
+  .tb-preview-column::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .tb-form-column::-webkit-scrollbar-thumb,
+  .tb-preview-column::-webkit-scrollbar-thumb {
+    background: #c9cde0;
+    border-radius: 8px;
+  }
 }
 
 @media (max-width: 900px) {
