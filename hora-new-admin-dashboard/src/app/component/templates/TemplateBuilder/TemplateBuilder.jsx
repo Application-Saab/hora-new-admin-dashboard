@@ -205,7 +205,7 @@ const scopeCss = (css, scope) =>
    Element definitions
    FIELDS = names of the saved `templateinfo` keys for every element (one table, no repeats)
 ------------------------------------------------------------------- */
-const TEXT_KEYS = ["name", "name2", "date", "day", "month", "year", "time", "address"];
+const TEXT_KEYS = ["name", "name2", "age", "date", "day", "month", "year", "time", "address"];
 
 const textFields = (prefix, size = "Size", pos = "Position") => ({
   pos: prefix + pos,
@@ -218,6 +218,7 @@ const textFields = (prefix, size = "Size", pos = "Position") => ({
 const FIELDS = {
   name: textFields("templateName"),
   name2: textFields("templateName2"),
+  age: textFields("templateAge"),
   date: textFields("templateDateTime"),
   day: textFields("templateDay"),
   month: textFields("templateMonth"),
@@ -231,6 +232,7 @@ const FIELDS = {
 const TEXT_DEFAULTS = {
   name: [35, 80],
   name2: [25, 80],
+  age: [22, 40],
   date: [20, 80],
   day: [20, 30],
   month: [20, 40],
@@ -242,6 +244,7 @@ const TEXT_DEFAULTS = {
 const LABELS = {
   name: "Name",
   name2: "Second name",
+  age: "Age",
   hero: "Photo",
   date: "Date",
   day: "Date (day)",
@@ -255,6 +258,7 @@ const LABELS = {
 const CLASS_MAP = {
   name: ".name",
   name2: ".name2",
+  age: ".age",
   date: ".date-row",
   day: ".date-day",
   month: ".date-month",
@@ -288,6 +292,17 @@ const DEFAULT_TEXT = {
 const makeEls = () => ({
   name: { ...DEFAULT_TEXT, top: 117, left: 0, size: 35, width: 80, sample: "Aarav" },
   name2: { ...DEFAULT_TEXT, top: 155, left: 0, size: 25, width: 80, sample: "Sharma" },
+  // AGE: user sirf number dalega, prefix / suffix template ka fixed text hai (jaise "25th Birthday")
+  age: {
+    ...DEFAULT_TEXT,
+    top: 200,
+    left: 0,
+    size: 22,
+    width: 40,
+    sample: "25",
+    prefix: "",
+    suffix: "th Birthday",
+  },
   hero: {
     on: true,
     top: 102,
@@ -336,6 +351,7 @@ const BLANK_TEXT = {
   width: "",
   sample: "",
   prefix: "",
+  suffix: "",
 };
 
 const BLANK_HERO = {
@@ -370,6 +386,7 @@ const makeMeta = () => ({
   nameLimit: "21",
   name2Limit: "21",
   addressLimit: "70",
+  ageLimit: "3",
   name2Case: "upper",
   isBgRemove: false,
   // preview only (not saved)
@@ -519,7 +536,7 @@ const textCss = (className, element, withPos = false) => {
 /*
   `sep` = date separator ("-", "/", "."  or "").
   - split mode: every split part (except the right-most one on screen) gets a
-    `::after` separator. It is position:absolute, so the element's centre never moves.
+    separator span. It is position:absolute, so the element's centre never moves.
   - normal mode: separator spans are put inside .date-row (see buildJs).
   Nothing here needs a change in the renderer: it all lives inside cssCode / jsCode.
 */
@@ -544,6 +561,7 @@ const buildCss = (els, sep = "") => {
 
   if (els.name.on) css.push(textCss("name", els.name));
   if (els.name2.on) css.push(textCss("name2", els.name2));
+  if (els.age.on) css.push(textCss("age", els.age));
 
   if (els.hero.on) {
     const { hero } = els;
@@ -639,6 +657,10 @@ const buildJs = (els, sep = "") => {
   }
   if (els.name2.on) {
     rows.push(`<div class="name2 editable editborder" data-field="name2" style="font-size:{{name2FontSize}}px;top:{{name2Position}}px;">{{name2}}</div>`);
+  }
+  if (els.age.on) {
+    // prefix / suffix are fixed template text, {{age}} is filled by the renderer
+    rows.push(`<div class="age editable editborder" data-field="age" style="font-size:{{ageFontSize}}px;top:{{agePosition}}px;">${els.age.prefix || ""}{{age}}${els.age.suffix || ""}</div>`);
   }
   if (els.hero.on) {
     rows.push(`<div class="template-image-wrapper" id="heroImage" style="top:{{imgCirclePosition}}px;width:{{imgCircleWidth}}px;height:{{imgCircleHeight}}px;">
@@ -816,17 +838,18 @@ const NumField = ({ label, element, prop, onChange }) => (
 );
 
 const TextEditor = ({ elementKey, element, onChange, onReset }) => {
-  const isSample = elementKey === "name" || elementKey === "name2" || elementKey === "address";
+  const isSample = ["name", "name2", "address", "age"].includes(elementKey);
   const fields = FIELDS[elementKey];
   const n = (label, prop) => <NumField label={label} element={element} prop={prop} onChange={onChange} />;
 
   return (
     <div style={{ display: "grid", gap: 10 }}>
       {isSample && (
-        <Field label="Preview text (database mein save nahi hota)">
+        <Field label={elementKey === "age" ? "Preview age (database mein save nahi hota)" : "Preview text (database mein save nahi hota)"}>
           <input
             className="tb-field-input"
             value={element.sample ?? ""}
+            inputMode={elementKey === "age" ? "numeric" : undefined}
             onChange={(event) => onChange({ sample: event.target.value })}
           />
         </Field>
@@ -840,6 +863,25 @@ const TextEditor = ({ elementKey, element, onChange, onReset }) => {
             onChange={(event) => onChange({ prefix: event.target.value })}
           />
         </Field>
+      )}
+
+      {elementKey === "age" && (
+        <div style={styles.grid}>
+          <Field label="Age prefix (jaise: Turning )">
+            <input
+              className="tb-field-input"
+              value={element.prefix ?? ""}
+              onChange={(event) => onChange({ prefix: event.target.value })}
+            />
+          </Field>
+          <Field label="Age suffix (jaise: th Birthday / Years)">
+            <input
+              className="tb-field-input"
+              value={element.suffix ?? ""}
+              onChange={(event) => onChange({ suffix: event.target.value })}
+            />
+          </Field>
+        </div>
       )}
 
       <div className="tb-editor-section-title">Position &amp; max width (border text ke size ke hisaab se auto hoga)</div>
@@ -1008,6 +1050,7 @@ const TEXT_SELECTORS = {
   year: "\\.date-year",
   name: "\\.name",
   name2: "\\.name2",
+  age: "\\.age",
   time: "\\.time",
   address: "\\.address",
 };
@@ -1018,6 +1061,7 @@ const CLASS_CHECKS = {
   year: 'class="date-year ',
   name: 'class="name ',
   name2: 'class="name2 ',
+  age: 'class="age ',
   date: 'class="date-row',
   time: 'class="time ',
   address: 'class="address ',
@@ -1099,6 +1143,15 @@ const configsToBuilderState = (template) => {
       if (prefix) patch.prefix = prefix[1];
     }
 
+    // AGE: prefix / suffix are read back from the saved jsCode
+    if (key === "age") {
+      const ageMatch = js.match(/data-field="age"[^>]*>([^{<]*)\{\{age\}\}([^<]*)<\/div>/);
+      if (ageMatch) {
+        patch.prefix = ageMatch[1];
+        patch.suffix = ageMatch[2];
+      }
+    }
+
     elements[key] = { ...base, ...patch };
   });
 
@@ -1140,6 +1193,7 @@ const configsToBuilderState = (template) => {
     nameLimit: str(cfg.charLimits?.name),
     name2Limit: str(cfg.charLimits?.name2),
     addressLimit: str(cfg.charLimits?.address),
+    ageLimit: str(cfg.charLimits?.age),
     isBgRemove: cfg.isBgRemove === true || cfg.isBgRemove === "true",
     // preview only (not saved)
     previewDate: DEFAULT_PREVIEW_DATE,
@@ -1358,6 +1412,18 @@ export default function TemplateBuilder() {
     }
   };
 
+  // Show / hide checkbox. Edit mode: an old template has a blank Age, so turning it on
+  // starts it from the defaults (otherwise it would have no position / font).
+  const toggleElement = (key, checked) => {
+    setElements((prev) => {
+      const current = prev[key];
+      if (checked && key !== "hero" && isBlank(current.top) && isBlank(current.size)) {
+        return { ...prev, [key]: { ...makeEls()[key], on: true } };
+      }
+      return { ...prev, [key]: { ...current, on: checked } };
+    });
+  };
+
   const handleBackground = (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -1407,6 +1473,8 @@ export default function TemplateBuilder() {
       namePosition: px("name", "top", 0),
       name2FontSize: px("name2", "size", 25),
       name2Position: px("name2", "top", 0),
+      ageFontSize: px("age", "size", 22),
+      agePosition: px("age", "top", 0),
       dateTimeFontSize: px("date", "size", 20),
       dateTimePosition: px("date", "top", 0),
       dayFontSize: px("time", "size", 30),
@@ -1418,6 +1486,7 @@ export default function TemplateBuilder() {
       imgCircleHeight: px("hero", "h", 0),
       name: text("name", "nameCase", "nameLimit", "Name"),
       name2: text("name2", "name2Case", "name2Limit", "Name 2"),
+      age: String(safeElements.age.sample || "25").slice(0, Number(meta.ageLimit) || 3),
       address: text("address", "addressCase", "addressLimit", "Address"),
       time: formatTime(meta.previewTime) || formatTime(DEFAULT_PREVIEW_TIME),
       day: dateParts.day,
@@ -1658,6 +1727,7 @@ export default function TemplateBuilder() {
         name: lim(meta.nameLimit, 21),
         name2: lim(meta.name2Limit, 21),
         address: lim(meta.addressLimit, 70),
+        age: lim(meta.ageLimit, 3),
       },
       dateFormatCase: lim(meta.dateFormatCase, 1),
       templateinfo,
@@ -1870,7 +1940,7 @@ export default function TemplateBuilder() {
                   <input
                     type="checkbox"
                     checked={elements[key].on}
-                    onChange={(event) => updateElement(key, { on: event.target.checked })}
+                    onChange={(event) => toggleElement(key, event.target.checked)}
                   />
                   Show {LABELS[key]}
                 </label>
@@ -1917,6 +1987,7 @@ export default function TemplateBuilder() {
                 ["nameLimit", "Name character limit"],
                 ["name2Limit", "Second name character limit"],
                 ["addressLimit", "Address character limit"],
+                ["ageLimit", "Age character limit"],
               ].map(([key, label]) => (
                 <Field key={key} label={label}>
                   <input className="tb-field-input" type="text" inputMode="numeric" value={meta[key]} onChange={(event) => updateMeta(key, event.target.value)} />
