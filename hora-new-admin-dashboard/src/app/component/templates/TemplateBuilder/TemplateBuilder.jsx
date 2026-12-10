@@ -29,7 +29,8 @@ const TOKEN_KEY = "token";
 const BG_BASE_URL = "";
 
 const DEFAULT_SIZE = { w: 377, h: 416 };
-// Fallback only (when no border color is set yet). The real color is `configs.borderColor`.
+// Edit border (dashed box around fields) ka default color. Saved as `configs.borderColor`.
+// Photo ka apna border color alag hai: `elements.hero.borderColor` (cssCode mein jata hai).
 const DEFAULT_EDIT_BORDER_COLOR = "#e11d48";
 
 // Preview-only defaults for the Date / Time inputs (never saved to the database)
@@ -161,6 +162,7 @@ const numeric = (value, fallback = 0) =>
 const clamp = (value, min, max) =>
   Math.max(min, Math.min(max, Number.isFinite(Number(value)) ? Number(value) : min));
 const round1 = (value) => Math.round(Number(value) * 10) / 10;
+const r2 = (value) => Math.round(Number(value) * 100) / 100;
 
 const appendNestedFormData = (formData, key, value) => {
   if (value === undefined || value === null) return;
@@ -206,6 +208,9 @@ const scopeCss = (css, scope) =>
    FIELDS = names of the saved `templateinfo` keys for every element (one table, no repeats)
 ------------------------------------------------------------------- */
 const TEXT_KEYS = ["name", "name2", "age", "date", "day", "month", "year", "time", "address"];
+
+// Ye fields curve ho sakte hain (single text wale). Date row / split parts mein curve nahi hai.
+const CURVE_KEYS = ["name", "name2", "age", "time", "address"];
 
 const textFields = (prefix, size = "Size", pos = "Position") => ({
   pos: prefix + pos,
@@ -287,6 +292,7 @@ const DEFAULT_TEXT = {
   strokeWidth: 0,
   strokeColor: "#ffffff",
   rotate: 0,
+  curve: 0, // -100 se 100: + upar arch, - neeche smile, 0 = seedha (cssCode mein --curve)
 };
 
 const makeEls = () => ({
@@ -310,7 +316,8 @@ const makeEls = () => ({
     w: 120,
     h: 120,
     shape: "circle",
-    borderColor: "#567AAE",
+    radius: "", // px, sirf rounded / square shape pe (blank = shape ka default)
+    borderColor: "#567AAE", // sirf photo ka border
     borderWidth: 0,
     opacity: 1,
     rotate: 0,
@@ -345,6 +352,7 @@ const BLANK_TEXT = {
   strokeWidth: "",
   strokeColor: "",
   rotate: "",
+  curve: "",
   top: "",
   left: "",
   size: "",
@@ -361,6 +369,7 @@ const BLANK_HERO = {
   w: "",
   h: "",
   shape: "",
+  radius: "",
   borderColor: "",
   borderWidth: "",
   opacity: "",
@@ -389,6 +398,8 @@ const makeMeta = () => ({
   ageLimit: "3",
   name2Case: "upper",
   isBgRemove: false,
+  // edit border (sab fields ka dashed border) -> saved as configs.borderColor
+  editBorderColor: DEFAULT_EDIT_BORDER_COLOR,
   // preview only (not saved)
   previewDate: DEFAULT_PREVIEW_DATE,
   previewTime: DEFAULT_PREVIEW_TIME,
@@ -422,6 +433,7 @@ const constrainEl = (key, el, W, H) => {
     const minTop = (bh - h) / 2;
     const maxTop = Math.max(minTop, H - (h + bh) / 2);
     if (!isBlank(el.top)) out.top = round1(clamp(numeric(el.top, 0), minTop, maxTop));
+    if (!isBlank(el.radius)) out.radius = clamp(numeric(el.radius, 0), 0, Math.max(w, h));
     return out;
   }
 
@@ -429,6 +441,7 @@ const constrainEl = (key, el, W, H) => {
   const maxLeft = W / 2;
   if (!isBlank(el.left)) out.left = round1(clamp(numeric(el.left, 0), -maxLeft, maxLeft));
   if (!isBlank(el.top)) out.top = round1(clamp(numeric(el.top, 0), 0, Math.max(0, H - 10)));
+  if (!isBlank(el.curve)) out.curve = clamp(numeric(el.curve, 0), -100, 100);
   return out;
 };
 
@@ -456,6 +469,66 @@ const FONT_URLS = (els) => {
 
 // If the weighted URL fails, try the plain URL (default weight only)
 const plainFontUrl = (url) => url.replace(/:wght@[^&]*/, "");
+
+const getCurve = (key, el) =>
+  CURVE_KEYS.includes(key) ? Math.round(clamp(numeric(el.curve, 0), -100, 100)) : 0;
+
+const curveGeometry = (el, W) => {
+  const L = r2((clamp(numeric(el.width, 80), 10, 100) / 100) * W);
+  const fs = numeric(el.size, 20);
+  const y = r2(fs * 1.1); // baseline (upar letters ke liye jagah)
+  const S = r2(L / 2); // --curve: 100 pe kinare kitne neeche
+  return {
+    L,
+    vbH: r2(fs * 1.4),
+    d: `M 0 ${r2(y + S)} Q ${r2(L / 2)} ${r2(y - S)} ${L} ${r2(y + S)}`,
+  };
+};
+
+const curveWrap = (key, el, inner, W) => {
+  if (!getCurve(key, el)) return inner; // curve 0 = seedha text, koi SVG nahi
+  const { L, vbH, d } = curveGeometry(el, W);
+  // unique id: ek page pe kai cards hon to bhi har card apna hi arc use kare
+  const id = `tbc-${key}-${Math.random().toString(36).slice(2, 8)}`;
+  return `<svg class="curve-svg" viewBox="0 0 ${L} ${vbH}" xmlns="http://www.w3.org/2000/svg"><path id="${id}" class="curve-path" d="${d}" fill="none"/><text><textPath href="#${id}" startOffset="50%" text-anchor="middle">${inner}</textPath></text></svg>`;
+};
+
+// SVG ka size, curve (scaleY), aur stroke / shadow. Sab `--curve` variable padhte hain.
+const curveCss = (className, el) => {
+  const stroke = numeric(el.strokeWidth, 0);
+  const shadow = numeric(el.shadowSize, 0);
+  const svg = [
+    "display: block;",
+    "width: 100%;",
+    "height: auto;",
+    "overflow: visible;",
+  ];
+  if (shadow > 0) {
+    svg.push(
+      `filter: drop-shadow(0 calc(${r2(shadow / 4)}px * var(--s, 1)) calc(${r2(shadow / 2)}px * var(--s, 1)) rgba(0,0,0,.35));`
+    );
+  }
+  const path = [
+    "transform: scaleY(calc(var(--curve, 0) / 100 + 0.001));",
+    "transform-box: fill-box;",
+    "transform-origin: center top;",
+  ];
+  const text = [`font-size: ${numeric(el.size, 20)}px;`, "fill: currentColor;", "text-shadow: none;"];
+  if (stroke > 0) {
+    text.push(
+      `stroke: ${el.strokeColor || "#ffffff"};`,
+      `stroke-width: ${r2(stroke * 2)}px;`,
+      "stroke-linejoin: round;",
+      "paint-order: stroke fill;"
+    );
+  }
+  const block = (sel, rules) => `${sel} {\n${rules.map((rule) => `  ${rule}`).join("\n")}\n}`;
+  return [
+    block(`.${className} .curve-svg`, svg),
+    block(`.${className} .curve-path`, path),
+    block(`.${className} .curve-svg text`, text),
+  ].join("\n");
+};
 
 /* ------------------------------------------------------------------
    CSS / HTML generators
@@ -498,20 +571,25 @@ const sc = (n) => `(${n}px * var(--s, 1))`;
 
 // Auto-fit box: box hugs the text. `width` = MAX width (%) before wrapping.
 // Element is centered on the template (50%) and shifted by `left`.
+// Curved text: box ki width = max width (arc utni chaudi hoti hai).
 const textCss = (className, element, withPos = false) => {
   const maxWidth = clamp(numeric(element.width, 80), 10, 100);
+  const curve = getCurve(className, element);
   const rules = [
+    // CURVE: sirf ye ek line badlo (-100 se 100). 0 = seedha.
+    ...(curve ? [`--curve: ${curve};`] : []),
     "position: absolute;",
     `left: calc(50% + ${sc(numeric(element.left, 0))}) !important;`,
     "right: auto !important;",
-    "width: max-content !important;",
+    `width: ${curve ? `${maxWidth}%` : "max-content"} !important;`,
     `max-width: ${maxWidth}% !important;`,
     "height: auto !important;",
     "margin: 0;",
-    "padding: 0 calc(4px * var(--s, 1));",
+    `padding: ${curve ? "0" : "0 calc(4px * var(--s, 1))"};`,
     "box-sizing: border-box;",
     "text-align: center !important;",
-    ...(element.font ? [`font-family: '${element.font}', cursive;`] : []),
+    // sirf wahi font jo user ne likha, koi extra fallback nahi
+    ...(element.font ? [`font-family: '${element.font}';`] : []),
     `font-weight: ${numeric(element.weight, 400)};`,
     ...(element.color ? [`color: ${element.color};`] : []),
     `line-height: ${numeric(element.lineHeight, 1.2)};`,
@@ -530,7 +608,8 @@ const textCss = (className, element, withPos = false) => {
   if (textShadow) rules.push(`text-shadow: ${textShadow};`);
   rules.push(`transform: translateX(-50%) rotate(${numeric(element.rotate, 0)}deg);`);
   rules.push("transform-origin: center center;");
-  return `.${className} {\n${rules.map((rule) => `  ${rule}`).join("\n")}\n}`;
+  const base = `.${className} {\n${rules.map((rule) => `  ${rule}`).join("\n")}\n}`;
+  return curve ? `${base}\n${curveCss(className, element)}` : base;
 };
 
 /*
@@ -565,7 +644,15 @@ const buildCss = (els, sep = "") => {
 
   if (els.hero.on) {
     const { hero } = els;
-    const radius = hero.shape === "circle" ? "50%" : hero.shape === "rounded" ? "16px" : "0";
+    // circle = hamesha 50%. Warna radius field (px) agar bhara hai to wahi, nahi to shape ka default.
+    const radius =
+      hero.shape === "circle"
+        ? "50%"
+        : !isBlank(hero.radius)
+          ? `calc${sc(numeric(hero.radius, 0))}`
+          : hero.shape === "rounded"
+            ? "16px"
+            : "0";
 
     // Centered with plain `left` math (no translateX), so nothing else that sets
     // `transform` on the photo box (drag / zoom) can push it off position.
@@ -618,7 +705,7 @@ const buildCss = (els, sep = "") => {
   opacity: ${numeric(date.opacity, 1)};
 }`);
     css.push(`.month, .day {
-  ${date.font ? `font-family: '${date.font}', cursive;\n  ` : ""}font-weight: ${numeric(date.weight, 400)};${date.color ? `\n  color: ${date.color};` : ""}${date.italic ? "\n  font-style: italic;" : ""}${
+  ${date.font ? `font-family: '${date.font}';\n  ` : ""}font-weight: ${numeric(date.weight, 400)};${date.color ? `\n  color: ${date.color};` : ""}${date.italic ? "\n  font-style: italic;" : ""}${
       numeric(date.letterSpacing, 0) ? `\n  letter-spacing: ${numeric(date.letterSpacing, 0)}em;` : ""
     }${shadow ? `\n  text-shadow: ${shadow};` : ""}
 }`);
@@ -649,18 +736,20 @@ const buildCss = (els, sep = "") => {
   return css.join("\n");
 };
 
-const buildJs = (els, sep = "") => {
+// W = template width (curve ke arc ki geometry ke liye)
+const buildJs = (els, sep = "", W = 377) => {
   const rows = [];
 
   if (els.name.on) {
-    rows.push(`<div class="name editable editborder" data-field="name" style="font-size:{{nameFontSize}}px;top:{{namePosition}}px;">{{name}}</div>`);
+    rows.push(`<div class="name editable editborder" data-field="name" style="font-size:{{nameFontSize}}px;top:{{namePosition}}px;">${curveWrap("name", els.name, "{{name}}", W)}</div>`);
   }
   if (els.name2.on) {
-    rows.push(`<div class="name2 editable editborder" data-field="name2" style="font-size:{{name2FontSize}}px;top:{{name2Position}}px;">{{name2}}</div>`);
+    rows.push(`<div class="name2 editable editborder" data-field="name2" style="font-size:{{name2FontSize}}px;top:{{name2Position}}px;">${curveWrap("name2", els.name2, "{{name2}}", W)}</div>`);
   }
   if (els.age.on) {
     // prefix / suffix are fixed template text, {{age}} is filled by the renderer
-    rows.push(`<div class="age editable editborder" data-field="age" style="font-size:{{ageFontSize}}px;top:{{agePosition}}px;">${els.age.prefix || ""}{{age}}${els.age.suffix || ""}</div>`);
+    const ageInner = `${els.age.prefix || ""}{{age}}${els.age.suffix || ""}`;
+    rows.push(`<div class="age editable editborder" data-field="age" style="font-size:{{ageFontSize}}px;top:{{agePosition}}px;">${curveWrap("age", els.age, ageInner, W)}</div>`);
   }
   if (els.hero.on) {
     rows.push(`<div class="template-image-wrapper" id="heroImage" style="top:{{imgCirclePosition}}px;width:{{imgCircleWidth}}px;height:{{imgCircleHeight}}px;">
@@ -690,10 +779,11 @@ ${parts}
   if (els.month.on) rows.push(`<div class="date-month editable editborder" data-field="month">{{month}}${tail("month")}</div>`);
   if (els.year.on) rows.push(`<div class="date-year editable editborder" data-field="year">{{year}}${tail("year")}</div>`);
   if (els.time.on) {
-    rows.push(`<div class="time editable editborder" data-field="time" style="top:{{dayPosition}}px;font-size:{{dayFontSize}}px;">${els.time.prefix || ""}{{time}}</div>`);
+    const timeInner = `${els.time.prefix || ""}{{time}}`;
+    rows.push(`<div class="time editable editborder" data-field="time" style="top:{{dayPosition}}px;font-size:{{dayFontSize}}px;">${curveWrap("time", els.time, timeInner, W)}</div>`);
   }
   if (els.address.on) {
-    rows.push(`<div class="address editable editborder" data-field="address" style="top:{{addressPosition}}px;font-size:{{addressFontSize}}px;">{{address}}</div>`);
+    rows.push(`<div class="address editable editborder" data-field="address" style="top:{{addressPosition}}px;font-size:{{addressFontSize}}px;">${curveWrap("address", els.address, "{{address}}", W)}</div>`);
   }
 
   return `<div class="invite-wrapper">
@@ -837,8 +927,43 @@ const NumField = ({ label, element, prop, onChange }) => (
   </Field>
 );
 
+/*
+  Curve slider (YouTube ki progress line jaisa). Beech = 0 (seedha),
+  right = upar arch, left = neeche smile. Number box mein exact value bhi likh sakte ho.
+  Ye value elements[key].curve hai -> cssCode mein `--curve: N;` banke save hoti hai.
+*/
+const CurveSlider = ({ value, onChange }) => {
+  const current = Math.round(clamp(numeric(value, 0), -100, 100));
+  return (
+    <Field label={`Curve: ${current} (left = neeche smile, beech = seedha, right = upar arch)`}>
+      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+        <input
+          type="range"
+          min={-100}
+          max={100}
+          step={1}
+          value={current}
+          onChange={(event) => onChange(Number(event.target.value))}
+          onDoubleClick={() => onChange(0)}
+          title="Double click = seedha (0)"
+          style={{ flex: 1, minWidth: 0, accentColor: "#567AAE", cursor: "pointer" }}
+        />
+        <input
+          className="tb-field-input"
+          type="text"
+          inputMode="numeric"
+          value={value ?? ""}
+          onChange={(event) => onChange(event.target.value)}
+          style={{ width: 64, flex: "0 0 auto", textAlign: "center" }}
+        />
+      </div>
+    </Field>
+  );
+};
+
 const TextEditor = ({ elementKey, element, onChange, onReset }) => {
   const isSample = ["name", "name2", "address", "age"].includes(elementKey);
+  const canCurve = CURVE_KEYS.includes(elementKey);
   const fields = FIELDS[elementKey];
   const n = (label, prop) => <NumField label={label} element={element} prop={prop} onChange={onChange} />;
 
@@ -888,7 +1013,7 @@ const TextEditor = ({ elementKey, element, onChange, onReset }) => {
       <div style={styles.grid}>
         {n(`${fields.pos} (top px)`, "top")}
         {n(`${fields.left} (left/right px)`, "left")}
-        {n("Max width (%) - isse lamba ho to wrap hoga", "width")}
+        {n(canCurve && numeric(element.curve, 0) ? "Max width (%) - curve ke arc ki chaudai" : "Max width (%) - isse lamba ho to wrap hoga", "width")}
       </div>
 
       <div className="tb-editor-section-title">Font</div>
@@ -919,7 +1044,16 @@ const TextEditor = ({ elementKey, element, onChange, onReset }) => {
         {n("Shadow (px likho, 0 = off)", "shadowSize")}
       </div>
 
+      <div className="tb-editor-section-title">Rotate &amp; Curve</div>
       {n(`${fields.rotate} (degrees)`, "rotate")}
+      {canCurve && (
+        <CurveSlider value={element.curve} onChange={(curve) => onChange({ curve })} />
+      )}
+      {canCurve && numeric(element.curve, 0) !== 0 && (
+        <div className="tb-message" style={{ margin: 0 }}>
+          Save karne par cssCode mein ye line jayegi: <code>--curve: {getCurve(elementKey, element)};</code> Curve wala text wrap nahi hota, sabse lamba naam arc mein fit ho itni max width rakho.
+        </div>
+      )}
 
       <div style={{ display: "flex", gap: 16 }}>
         <label className="tb-check-label">
@@ -968,11 +1102,18 @@ const PhotoEditor = ({ element, onChange, onReset }) => {
             }}
           />
         </Field>
-        {n("Border width (px)", "borderWidth")}
-        {n("Opacity (0-1)", "opacity")}
+        {n(isCircle ? "Border radius (px) — circle mein kaam nahi karta" : "Border radius (px, blank = shape ka default)", "radius")}
       </div>
 
-      {n("templateCircleRotate (degrees)", "rotate")}
+      <div className="tb-editor-section-title">Photo border</div>
+      <div style={styles.grid}>
+        {n("Border width (px)", "borderWidth")}
+        <Field label="Photo border color (sirf photo ka)">
+          <ColorField value={element.borderColor} onChange={(value) => onChange({ borderColor: value })} />
+        </Field>
+        {n("Opacity (0-1)", "opacity")}
+        {n("templateCircleRotate (degrees)", "rotate")}
+      </div>
 
       <button type="button" className="tb-action-button" style={styles.button} onClick={onReset}>
         Reset photo
@@ -984,7 +1125,7 @@ const PhotoEditor = ({ element, onChange, onReset }) => {
 /* ------------------------------------------------------------------
    EDIT MODE: rebuild builder state from a saved template.
    Numbers come from configs.templateinfo; font / color / stroke / etc.
-   are read back out of the saved cssCode.
+   are read back out of the saved cssCode (curve bhi: --curve).
 ------------------------------------------------------------------- */
 const getRuleBlock = (css, selectorRegex) => {
   const match = css.match(new RegExp(`${selectorRegex}\\s*\\{([^}]*)\\}`));
@@ -1003,6 +1144,7 @@ const parseTextStyle = (block) => {
   const out = {};
   if (!block) return out;
 
+  // purane templates mein ", cursive" bhi hota hai: sirf pehla naam uthate hain
   const family = getProp(block, "font-family").match(/^['"]?([^'",]+)['"]?/);
   if (family) out.font = family[1].trim();
 
@@ -1138,14 +1280,25 @@ const configsToBuilderState = (template) => {
       Object.assign(patch, parseTextStyle(getRuleBlock(css, TEXT_SELECTORS[key])));
     }
 
+    // CURVE: cssCode ke `.name { --curve: 30; }` se padha jata hai
+    if (CURVE_KEYS.includes(key) && elements[key].on) {
+      const cssCurve = parseFloat(getProp(getRuleBlock(css, TEXT_SELECTORS[key]), "--curve"));
+      const oldHit = js.match(new RegExp(`data-field="${key}"[^>]*?data-curve="(-?[\\d.]+)"`));
+      const hasSvg = js.includes(`tbc-${key}-`);
+      patch.curve = hasSvg && Number.isFinite(cssCurve) ? cssCurve : oldHit ? Number(oldHit[1]) : 0;
+    }
+
+    // curve hone par text <svg><text><textPath> ke andar hota hai, isliye (?:<svg...)? optional hai
     if (key === "time") {
-      const prefix = js.match(/data-field="time"[^>]*>([^{<]*)\{\{time\}\}/);
+      const prefix = js.match(/data-field="time"[^>]*>(?:<svg[\s\S]*?<textPath[^>]*>)?([^{<]*)\{\{time\}\}/);
       if (prefix) patch.prefix = prefix[1];
     }
 
     // AGE: prefix / suffix are read back from the saved jsCode
     if (key === "age") {
-      const ageMatch = js.match(/data-field="age"[^>]*>([^{<]*)\{\{age\}\}([^<]*)<\/div>/);
+      const ageMatch = js.match(
+        /data-field="age"[^>]*>(?:<svg[\s\S]*?<textPath[^>]*>)?([^{<]*)\{\{age\}\}([^<]*)<\/(?:div|textPath)>/
+      );
       if (ageMatch) {
         patch.prefix = ageMatch[1];
         patch.suffix = ageMatch[2];
@@ -1165,13 +1318,14 @@ const configsToBuilderState = (template) => {
   };
   const radius = getProp(heroBlock, "border-radius");
   heroPatch.shape = !radius ? "" : radius.includes("50%") ? "circle" : radius !== "0" ? "rounded" : "square";
+  const radiusPx = radius.match(/(-?[\d.]+)px/);
+  if (radiusPx && !radius.includes("50%")) heroPatch.radius = Number(radiusPx[1]);
+  // photo ka border color cssCode se aata hai (configs.borderColor ab sirf edit border ka hai)
   const border = getProp(heroBlock, "border").match(/([\d.]+)px\s+solid\s+(\S+)/);
   if (border) {
     heroPatch.borderWidth = Number(border[1]);
     heroPatch.borderColor = border[2];
   }
-  // the saved `borderColor` is the single border color for every field
-  if (cfg.borderColor) heroPatch.borderColor = cfg.borderColor;
   const heroOpacity = parseFloat(getProp(heroBlock, "opacity"));
   if (Number.isFinite(heroOpacity)) heroPatch.opacity = heroOpacity;
   elements.hero = { ...elements.hero, ...heroPatch };
@@ -1195,6 +1349,7 @@ const configsToBuilderState = (template) => {
     addressLimit: str(cfg.charLimits?.address),
     ageLimit: str(cfg.charLimits?.age),
     isBgRemove: cfg.isBgRemove === true || cfg.isBgRemove === "true",
+    editBorderColor: str(cfg.borderColor),
     // preview only (not saved)
     previewDate: DEFAULT_PREVIEW_DATE,
     previewTime: DEFAULT_PREVIEW_TIME,
@@ -1245,15 +1400,23 @@ export default function TemplateBuilder() {
 
   const bgTriedRef = useRef([]); // bg URLs that already failed
   const stageRef = useRef(null);
+  const asideRef = useRef(null);
   const dragRef = useRef(null);
   const pointerRef = useRef({ x: 0, y: 0 });
   const rafRef = useRef(0);
 
   useEffect(() => {
-    const updateWidth = () => setPreviewWidth(Math.min(480, window.innerWidth) - 16);
+    const node = asideRef.current;
+    if (!node) return undefined;
+    const updateWidth = () => {
+      const cs = window.getComputedStyle(node);
+      const inner = node.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+      setPreviewWidth(Math.max(200, Math.min(480, Math.floor(inner))));
+    };
     updateWidth();
-    window.addEventListener("resize", updateWidth);
-    return () => window.removeEventListener("resize", updateWidth);
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(node);
+    return () => observer.disconnect();
   }, []);
 
   // Free blob URLs when they are replaced / the page closes
@@ -1366,7 +1529,7 @@ export default function TemplateBuilder() {
 
   const fontUrls = useMemo(() => FONT_URLS(safeElements), [safeElements]);
   const cssCode = useMemo(() => buildCss(safeElements, dateSep), [safeElements, dateSep]);
-  const jsCode = useMemo(() => buildJs(safeElements, dateSep), [safeElements, dateSep]);
+  const jsCode = useMemo(() => buildJs(safeElements, dateSep, W), [safeElements, dateSep, W]);
   // --s is set on the preview container, so no manual scaling is needed here
   const previewCss = useMemo(() => scopeCss(cssCode, ".tb-preview"), [cssCode]);
 
@@ -1514,12 +1677,15 @@ export default function TemplateBuilder() {
     Object.entries(CLASS_MAP).forEach(([key, selector]) => {
       const node = root.querySelector(selector);
       if (!node) return;
-      const rect = node.getBoundingClientRect();
+      // curved text: box asli letters ke hisaab se (poore arc ke hisaab se nahi)
+      const curvedText = node.querySelector(".curve-svg text");
+      const rect = (curvedText || node).getBoundingClientRect();
       next[key] = {
-        w: node.offsetWidth,
-        h: node.offsetHeight,
+        w: curvedText ? r1(rect.width) : node.offsetWidth,
+        h: curvedText ? r1(rect.height) : node.offsetHeight,
         cx: r1(rect.left + rect.width / 2 - stage.left - root.clientLeft),
         cy: r1(rect.top + rect.height / 2 - stage.top - root.clientTop),
+        curved: Boolean(curvedText),
       };
     });
 
@@ -1735,7 +1901,11 @@ export default function TemplateBuilder() {
       monthCase: meta.monthCase,
       nameCase: meta.nameCase,
       name2Case: meta.name2Case,
-      borderColor: hero.borderColor,
+      // edit border (sab fields ka dashed border). Photo ka border color cssCode mein hai.
+      borderColor:
+        editId && isBlank(meta.editBorderColor)
+          ? undefined
+          : meta.editBorderColor || DEFAULT_EDIT_BORDER_COLOR,
       heroImageConfig: {
         // renderer reads cropShape === "round" for circle, otherwise treats it as rect
         cropShape: isCircle ? "round" : "rect",
@@ -1827,7 +1997,8 @@ export default function TemplateBuilder() {
   };
 
   const selectedElement = elements[selected];
-  const overlayColor = safeElements.hero.borderColor || DEFAULT_EDIT_BORDER_COLOR; // one `borderColor` for every field
+  // edit border ka color ab alag hai (photo ke border se juda nahi)
+  const overlayColor = meta.editBorderColor || DEFAULT_EDIT_BORDER_COLOR;
 
   const resetSelected = () => {
     const isHero = selected === "hero";
@@ -2029,8 +2200,8 @@ export default function TemplateBuilder() {
               Remove user photo background
             </label>
             <div style={{ marginTop: 14, maxWidth: 360 }}>
-              <Field label="borderColor (sab fields ka border, invite page mein bhi yahi dikhega)">
-                <ColorField value={elements.hero.borderColor} onChange={(value) => updateElement("hero", { borderColor: value })} />
+              <Field label="Edit borderColor (sab fields ka dashed border, invite page mein bhi yahi dikhega). Photo ka border color Photo tab mein hai.">
+                <ColorField value={meta.editBorderColor} onChange={(value) => updateMeta("editBorderColor", value)} />
               </Field>
             </div>
           </section>
@@ -2066,7 +2237,7 @@ export default function TemplateBuilder() {
           </div>
         </div>
 
-        <aside className="tb-preview-column">
+        <aside ref={asideRef} className="tb-preview-column">
           {previewUrl && (
             <div style={{ marginBottom: 14 }}>
               <div className="tb-preview-help" style={{ marginBottom: 6 }}>
@@ -2090,7 +2261,7 @@ export default function TemplateBuilder() {
           )}
 
           <div className="tb-preview-help">
-            Live preview — element ko drag karke move karo. Border text ke size ke hisaab se apne aap chhota/bada hota hai. Side handles se sirf max width set hoti hai (isse lamba text wrap hoga).
+            Live preview — element ko drag karke move karo. Border text ke size ke hisaab se apne aap chhota/bada hota hai. Side handles se sirf max width set hoti hai (isse lamba text wrap hoga, curve wale text mein arc chauda hoga).
           </div>
 
           <div
@@ -2170,7 +2341,8 @@ export default function TemplateBuilder() {
                     boxSizing: "border-box",
                     cursor: "move",
                     touchAction: "none",
-                    transform: `rotate(${numeric(element.rotate, 0)}deg)`,
+                    // curved text ka measured box pehle se rotate hua hai, dobara rotate nahi
+                    transform: `rotate(${box?.curved ? 0 : numeric(element.rotate, 0)}deg)`,
                     transformOrigin: "center center",
                     outline: active
                       ? `1.5px dashed ${overlayColor}`
