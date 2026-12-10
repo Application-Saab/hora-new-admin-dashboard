@@ -3,7 +3,6 @@ import React, { useState, useEffect } from "react";
 import Select from "react-select";
 import "react-datepicker/dist/react-datepicker.css";
 import "./createorder.css";
-import Image from "next/image";
 import axios from "axios";
 import {
   BASE_URL,
@@ -573,13 +572,13 @@ const AddDecOrder = () => {
   const copyOrderSummary = () => {
     let addons = "";
     // copyOrderSummary ke andar:
-    const resolvedMedia = getPrimaryProductMedia(product, uploadedDesignName);
-    const finalMediaUrl = resolvedMedia.url
-      ? encodeURI(resolvedMedia.url)
-      : "N/A";
-    const mediaLabel = resolvedMedia.isVideo
-      ? "Product Video URL"
-      : "Product Image URL";
+    // const resolvedMedia = getPrimaryProductMedia(product, uploadedDesignName);
+    // const finalMediaUrl = resolvedMedia.url
+    //   ? encodeURI(resolvedMedia.url)
+    //   : "N/A";
+    // const mediaLabel = resolvedMedia.isVideo
+    //   ? "Product Video URL"
+    //   : "Product Image URL";
 
     // Template string me:
     // ${mediaLabel}: ${finalMediaUrl}

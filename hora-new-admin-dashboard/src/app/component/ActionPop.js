@@ -5,7 +5,7 @@ import axios from "axios";
 import * as XLSX from "xlsx";
 import CallChecklistContent from "./CallChecklistContent";
 import { BASE_URL, CREATE_WONDERLAND_EVENT, IMAGE_BASE_URL } from "@/utils/apiconstant";
-import { getAllProductMedia, getPrimaryProductMedia } from "@/utils/productMediaHelper";
+import { getPrimaryProductMedia } from "@/utils/productMediaHelper";
 import ProductMediaPreview from "@/app/component/ProductMediaPreview";
 
 // const categoryMap = {

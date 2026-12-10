@@ -163,6 +163,7 @@ export default function DesignImagesPage() {
 
             setTimeout(() => setCopied(false), 2000);
         } catch (error) {
+            console.log('%c [ error ]', 'font-size:13px; background:pink; color:#bf2c9f;', error)
             alert("Unable to copy link");
         }
     };
