@@ -120,6 +120,11 @@ const menuItems = [
         url: "/dashboard/decoration-actual-photo",
       },
       {
+        label: "Decoration Verified Photo",
+        icon: <FaCamera />,
+        url: "/dashboard/verified-unVerified-images",
+      },
+      {
         label: "Decoration-Order-Report",
         icon: <FaCamera />,
         url: "/dashboard/Decoration-Order-Report",

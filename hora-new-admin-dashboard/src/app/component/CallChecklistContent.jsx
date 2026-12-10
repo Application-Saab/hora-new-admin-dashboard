@@ -15,13 +15,18 @@ const CallChecklistContent = ({ open, onClose, data = null, cancleBtnColor="#000
   const [callChecklist, setCallChecklist] = useState(DEFAULT_CHECKLIST);
   const [originalChecklist, setOriginalChecklist] = useState(DEFAULT_CHECKLIST);
 
-  const handleItemImageChange = (item, files) => {
+  const handleItemImageChange = (section, item, files) => {
+    const imageKey =
+      section === "verified"
+        ? "itemsVerifiedImages"
+        : "itemsUnverifiedImages";
+
     setCallChecklist(prev => ({
       ...prev,
-      itemsVerifiedImages: {
-        ...(prev.itemsVerifiedImages || {}), // ✅ safety
+      [imageKey]: {
+        ...(prev[imageKey] || {}),
         [item]: [
-          ...((prev.itemsVerifiedImages || {})[item] || []),
+          ...((prev[imageKey] || {})[item] || []),
           ...Array.from(files)
         ]
       }
@@ -29,69 +34,75 @@ const CallChecklistContent = ({ open, onClose, data = null, cancleBtnColor="#000
   };
 
   const handleUploadAllImages = async () => {
-  try {
-    const finalImagesObject = { ...callChecklist.itemsVerifiedImages };
-
-    for (const item in callChecklist.itemsVerifiedImages) {
-      const images = callChecklist.itemsVerifiedImages[item];
-
-      const newFiles = images.filter(
-        img => img instanceof File || img instanceof Blob
-      );
-
-      if (newFiles.length === 0) continue;
-
-      const formData = new FormData();
-      newFiles.forEach(file => formData.append("files", file));
-      formData.append("item", item);
-
-      const res = await uploadChecklistImagesApi(formData);
-
-      const oldImages = images.filter(img => typeof img === "string");
-
-      finalImagesObject[item] = [
-        ...oldImages,
-        ...res.data.data
+    try {
+      const imageFields = [
+        "itemsVerifiedImages",
+        "itemsUnverifiedImages"
       ];
+
+      for (const imageKey of imageFields) {
+        const finalImagesObject = { ...(callChecklist[imageKey] || {}) };
+
+        for (const item in finalImagesObject) {
+          const images = finalImagesObject[item] || [];
+
+          const newFiles = images.filter(
+            img => img instanceof File || img instanceof Blob
+          );
+
+          if (newFiles.length === 0) continue;
+
+          const formData = new FormData();
+          newFiles.forEach(file => formData.append("files", file));
+          formData.append("item", item);
+
+          const res = await uploadChecklistImagesApi(formData);
+
+          const oldImages = images.filter(img => typeof img === "string");
+
+          finalImagesObject[item] = [
+            ...oldImages,
+            ...res.data.data
+          ];
+        }
+
+        setCallChecklist(prev => ({
+          ...prev,
+          [imageKey]: finalImagesObject
+        }));
+      }
+
+      alert("Images uploaded successfully");
+    } catch (error) {
+      console.error(error);
+      alert("Upload failed");
     }
+  };
 
-    setCallChecklist(prev => ({
-      ...prev,
-      itemsVerifiedImages: finalImagesObject
-    }));
+  const handleDeleteImage = async (imageKey, item, index) => {
+    const image = callChecklist[imageKey]?.[item]?.[index];
 
-    alert("Images uploaded successfully");
-  } catch (error) {
-    console.error(error);
-    alert("Upload failed");
-  }
-};
-
-  const handleDeleteImage = async (item, index) => {
-    const image = callChecklist.itemsVerifiedImages[item][index];
-
-    // UI se remove
     setCallChecklist(prev => {
-      const updatedImages = [...prev.itemsVerifiedImages[item]];
+      const updatedImages = [...(prev[imageKey]?.[item] || [])];
       updatedImages.splice(index, 1);
 
       return {
         ...prev,
-        itemsVerifiedImages: {
-          ...prev.itemsVerifiedImages,
+        [imageKey]: {
+          ...prev[imageKey],
           [item]: updatedImages
         }
       };
     });
 
-    // Backend delete
     if (typeof image === "string") {
       try {
-      await deleteChecklistImageApi({
-       orderId: data._id,
-       itemKey: item,
-       imageName: image
-      });
+        await deleteChecklistImageApi({
+          orderId: data._id,
+          itemKey: item,
+          imageName: image,
+          imageField: imageKey
+        });
       } catch (err) {
         console.error(err);
         alert("Failed to delete image from server");
@@ -105,16 +116,19 @@ const CallChecklistContent = ({ open, onClose, data = null, cancleBtnColor="#000
 
 
   const hasAnyImages = () => {
-    return Object.values(callChecklist.itemsVerifiedImages || {}).some(
-      images => images && images.length > 0
+    return ["itemsVerifiedImages", "itemsUnverifiedImages"].some(imageKey =>
+      Object.values(callChecklist[imageKey] || {}).some(
+        images => images && images.length > 0
+      )
     );
   };
   const hasPendingImageUpload = () => {
-    return Object.values(callChecklist.itemsVerifiedImages || {}).some(images =>
-      images?.some(img => img instanceof File || img instanceof Blob)
+    return ["itemsVerifiedImages", "itemsUnverifiedImages"].some(imageKey =>
+      Object.values(callChecklist[imageKey] || {}).some(images =>
+        images?.some(img => img instanceof File || img instanceof Blob)
+      )
     );
   };
-
 
 
 
@@ -281,7 +295,7 @@ const CallChecklistContent = ({ open, onClose, data = null, cancleBtnColor="#000
                         hidden
                         disabled={!callChecklist.itemsVerified[item]}
                         onChange={(e) =>
-                          handleItemImageChange(item, e.target.files)
+                          handleItemImageChange("verified", item, e.target.files)
                         }
                       />
                     </label>
@@ -313,7 +327,7 @@ const CallChecklistContent = ({ open, onClose, data = null, cancleBtnColor="#000
                           <div className="preview-wrapper" key={index}>
                             <span
                               className="delete-icon"
-                              onClick={() => handleDeleteImage(item, index)}
+                              onClick={() => handleDeleteImage("itemsVerifiedImages", item, index)}
                             >
                               ✕
                             </span>
@@ -336,6 +350,96 @@ const CallChecklistContent = ({ open, onClose, data = null, cancleBtnColor="#000
             })}
           </div>
 
+        {/* Event */}
+        <div className="add-event">
+          <div className="label-heading">Add Event</div>
+          <SearchWithDropDown
+            options={eventList}
+            selectedValue={eventName}
+            onChange={setEventName}
+            placeholder="Search event..."
+          />
+        </div>
+
+        {/* Items Unverified */}
+        <div className="label-heading">Get the items unverified (Rough images)</div>
+
+        <div className="checkbox-container">
+          {["Welcome Board", "Flex Design", "Cutouts", "Sequined Color", "Cake Table flex"].map(item => {
+            const imageCount = callChecklist.itemsUnverifiedImages?.[item]?.length || 0;
+
+            return (
+              <div key={item} className="item-verify-wrapper">
+
+                <div className="item-verify-row">
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={callChecklist.itemsUnverified?.[item] || false}
+                      onChange={() => handleCheckboxChange("itemsUnverified", item)}
+                    />
+                    {item}
+                  </label>
+
+                  <label className={`add-image-btn ${!callChecklist.itemsUnverified?.[item] ? "disabled-btn" : ""}`}>
+                    Add Image
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      hidden
+                      disabled={!callChecklist.itemsUnverified?.[item]}
+                      onChange={e => handleItemImageChange("unverified", item, e.target.files)}
+                    />
+                  </label>
+
+                  {imageCount > 0 && (
+                    <span className="image-count">
+                      {imageCount} image{imageCount > 1 ? "s" : ""}
+                    </span>
+                  )}
+                </div>
+
+                {imageCount > 0 && (
+                  <div className="preview-container">
+                    {callChecklist.itemsUnverifiedImages[item].map((file, index) => {
+                      let imageSrc = "";
+
+                      if (typeof file === "string") {
+                        imageSrc = `${IMAGE_BASE_URL}/${file}`;
+                      } else if (file instanceof File || file instanceof Blob) {
+                        imageSrc = URL.createObjectURL(file);
+                      } else {
+                        return null;
+                      }
+
+                      return (
+                        <div className="preview-wrapper" key={index}>
+                          <span
+                            className="delete-icon"
+                            onClick={() => handleDeleteImage("itemsUnverifiedImages", item, index)}
+                          >
+                            ✕
+                          </span>
+
+                          <Image
+                            width={111}
+                            height={111}
+                            src={imageSrc}
+                            alt={`${item}-unverified-${index}`}
+                            className="preview-image"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+              </div>
+            );
+          })}
+        </div>
+
           {/* Upload All Button */}
           <button
             className={`upload-all-btn ${!hasAnyImages() ? "disabled-btn" : ""}`}
@@ -344,18 +448,6 @@ const CallChecklistContent = ({ open, onClose, data = null, cancleBtnColor="#000
           >
             Upload All
           </button>
-
-
-          {/* Event */}
-          <div className="add-event">
-            <div className="label-heading">Add Event</div>
-            <SearchWithDropDown
-              options={eventList}
-              selectedValue={eventName}
-              onChange={setEventName}
-              placeholder="Search event..."
-            />
-          </div>
 
           {/* Bottom Checkboxes */}
           {Object.entries(keyMap).map(([label, stateKey]) => (
