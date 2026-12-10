@@ -18,27 +18,19 @@ import { pincodes } from "../../../utils/pincodes.js";
 import SearchWithDropDown from "../../component/SearchWithDropDown";
 import { eventList } from "../../../constants/eventList";
 import { formatDate } from "../../../utils/formateDate";
-
+import { getPrimaryProductMedia } from "../../../utils/productMediaHelper";
+import ProductMediaPreview from "../../component/ProductMediaPreview";
 
 const getProductImageUrl = (product) => {
   const fileName = product?.featured_images?.[0]?.fileName;
-
   if (!fileName) return "";
-
   return `${BASE_URL}/api/uploads/compressed_webp/${fileName.split(".")[0]}.webp`;
 };
-
-
 
 const AddDecOrder = () => {
   const [dishName, setDishName] = useState("");
   const [productprice, setProductPrice] = useState("");
   const [date, setDate] = useState("");
-  console.log(
-    "%c [ date ]",
-    "font-size:13px; background:pink; color:#bf2c9f;",
-    date,
-  );
   const [selectedEvent, setSelectedEvent] = useState("");
   const [customerNumber, setCustomerNumber] = useState("");
   const [address, setAddress] = useState("");
@@ -63,9 +55,8 @@ const AddDecOrder = () => {
   const [commentFields, setCommentFields] = useState([0]);
   const [inclusionFields, setInclusionFields] = useState([0]);
   const [customInclusion, setCustomInclusion] = useState([""]);
-    const [discountAmount, setDiscountAmount] = useState("");
+  const [discountAmount, setDiscountAmount] = useState("");
   const [isDesignUploaded, setIsDesignUploaded] = useState(false);
-  // const [error, setError] = useState(null);
 
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
@@ -121,49 +112,40 @@ const AddDecOrder = () => {
   const [addonData, setAddonData] = useState([]);
   const [addonIds, setAddonIds] = useState([]);
 
-      const getTeams = async (number = "") => {
-          try {
-              setLoading(true);
-  
-              let url = `${BASE_URL}/api/team/getAll`;
-  
-              if (number) {
-                  url += `?number=${encodeURIComponent(number)}`;
-              }
-  
-              const response = await fetch(url);
-  
-              const contentType = response.headers.get("content-type");
-  
-              if (!contentType || !contentType.includes("application/json")) {
-                  const text = await response.text();
-  
-                  console.error("API returned non-JSON response:", text);
-  
-                  throw new Error(
-                      "Invalid API response. Please check BASE_URL and API route."
-                  );
-              }
-  
-              const result = await response.json();
-  
-              if (!response.ok) {
-                  throw new Error(
-                      result.message || "Failed to fetch teams"
-                  );
-              }
-  
-              setTeams(result.data || []);
-          } catch (error) {
-              console.error("Get team error:", error);
-              alert(error.message);
-          } finally {
-              setLoading(false);
-          }
-      };
-      useEffect(() => {
-          getTeams();
-      }, []);
+  const getTeams = async (number = "") => {
+    try {
+      setLoading(true);
+      let url = `${BASE_URL}/api/team/getAll`;
+      if (number) {
+        url += `?number=${encodeURIComponent(number)}`;
+      }
+      const response = await fetch(url);
+      const contentType = response.headers.get("content-type");
+      if (!contentType || !contentType.includes("application/json")) {
+        const text = await response.text();
+        console.error("API returned non-JSON response:", text);
+        throw new Error(
+          "Invalid API response. Please check BASE_URL and API route.",
+        );
+      }
+
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.message || "Failed to fetch teams");
+      }
+      setTeams(result.data || []);
+    } catch (error) {
+      console.error("Get team error:", error);
+      alert(error.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    getTeams();
+  }, []);
+
   const uploadOrderDesign = async () => {
     if (!customOrderImage) {
       alert("Please select an image first");
@@ -178,7 +160,7 @@ const AddDecOrder = () => {
 
       const response = await axios.post(
         `${BASE_URL}/api/decoration_image_upload`,
-        formData
+        formData,
       );
 
       if (response.data.error) {
@@ -257,19 +239,15 @@ const AddDecOrder = () => {
     try {
       setLoading(true);
       setDishNameError("");
-
       const url = `${BASE_URL}${GET_DECORATION_BY_NAME_PANEL}${encodeURIComponent(
-        dishName.trim()
+        dishName.trim(),
       )}`;
 
       const response = await axios.get(url);
-
       const products = response.data?.data || [];
-
       setProductSuggestions(products);
       setShowProductDropdown(products.length > 0);
       setIsContinueClicked(true);
-
       if (products.length === 0) {
         setDishNameError("No product found");
       }
@@ -285,10 +263,7 @@ const AddDecOrder = () => {
 
   const handleProductInputChange = (e) => {
     const value = e.target.value;
-
     setDishName(value);
-
-    // Product change ke time purani selection reset
     setProduct(null);
     setIsProductSelected(false);
     setShowProductDetails(false);
@@ -303,14 +278,11 @@ const AddDecOrder = () => {
   };
 
   const handleProductInputClick = () => {
-    // Product already selected hai to input click par
-    // dropdown dobara open ho jayega
     if (isProductSelected) {
       setShowProductDropdown(true);
       return;
     }
 
-    // Continue ke baad suggestions already hain
     if (isContinueClicked && productSuggestions.length > 0) {
       setShowProductDropdown(true);
     }
@@ -331,7 +303,6 @@ const AddDecOrder = () => {
     }
   }, [pincode]);
 
-  // by aarti-----
   const handleCheckCustomer = async (e) => {
     e.preventDefault();
     setMessage("");
@@ -339,8 +310,8 @@ const AddDecOrder = () => {
 
     try {
       const response = await axios.post(`${BASE_URL}${ADMIN_USER_LIST}`, {
-        phone: customerNumber, // Filter by phone directly
-        per_page: 1, // Fetch only 1 result
+        phone: customerNumber,
+        per_page: 1,
         role: "customer",
       });
 
@@ -349,7 +320,7 @@ const AddDecOrder = () => {
       if (users.length > 0) {
         setMessage("Customer exists.");
         setMessageColor("green");
-        setCustomerId(users[0]); // Store the first matching user
+        setCustomerId(users[0]);
       } else {
         setMessage("Customer does not exist.");
         setMessageColor("red");
@@ -378,7 +349,6 @@ const AddDecOrder = () => {
       setCustomerId(response.data.dataToSave);
       setMessage("Customer successfully added.");
       window.location.reload();
-      // window.location.reload(false);
       setMessageColor("green");
       setShowPopup(false);
     } catch (err) {
@@ -468,21 +438,22 @@ const AddDecOrder = () => {
     setFormErrors({});
     setlLoading(true);
 
-    const add_on = Object.keys(selectedItems).map((id) => {
+    const add_on = Object.keys(selectedItems)
+      .map((id) => {
+        const item = addonData.find((i) => i._id === id);
 
-      const item = addonData.find((i) => i._id === id);
+        if (!item) return null;
 
-      if (!item) return null;
-
-      return {
-        ...item,
-        quantity: selectedItems[id]?.quantity || 1,
-        totalPrice: item?.price || 0 * (selectedItems[id]?.quantity || 1)
-      };
-    }).filter(Boolean);
+        return {
+          ...item,
+          quantity: selectedItems[id]?.quantity || 1,
+          totalPrice: item?.price || 0 * (selectedItems[id]?.quantity || 1),
+        };
+      })
+      .filter(Boolean);
 
     const addOnProduct = products
-      .filter(product => product.name)
+      .filter((product) => product.name)
       .map((product) => ({
         title: product?.name,
         price: product?.price || 0,
@@ -521,7 +492,7 @@ const AddDecOrder = () => {
       order_type: true,
       items: [product._id],
       decoration_comments: comment,
-      status: isEmergency ? 0 : 1, 
+      status: isEmergency ? 0 : 1,
       balance_amount: balanceamount,
       order_taken_by: orderTakenBy,
       eventName: selectedEvent,
@@ -586,27 +557,38 @@ const AddDecOrder = () => {
 
   const proDuctInclusions = (product) => {
     if (!product.inclusion || product.inclusion.length === 0) {
-      return "No inclusion details available"; // Return plain text for inclusion summary
+      return "No inclusion details available";
     }
 
     const inclusionItems = product.inclusion[0]
-      .replace(/<[^>]*>/g, "") // Remove HTML tags
-      .replace(/&#[^;]*;/g, " ") // Replace special characters
-      .split("-") // Split by "-"
+      .replace(/<[^>]*>/g, "")
+      .replace(/&#[^;]*;/g, " ")
+      .split("-")
       .map((item) => item.trim())
-      .filter((item) => item); // Remove empty items
+      .filter((item) => item);
 
-    return inclusionItems.map((item) => `- ${item}`).join("\n"); // Format inclusion items as a list for text
+    return inclusionItems.map((item) => `- ${item}`).join("\n");
   };
 
   const copyOrderSummary = () => {
     let addons = "";
+    // copyOrderSummary ke andar:
+    const resolvedMedia = getPrimaryProductMedia(product, uploadedDesignName);
+    const finalMediaUrl = resolvedMedia.url
+      ? encodeURI(resolvedMedia.url)
+      : "N/A";
+    const mediaLabel = resolvedMedia.isVideo
+      ? "Product Video URL"
+      : "Product Image URL";
+
+    // Template string me:
+    // ${mediaLabel}: ${finalMediaUrl}
     const inclusionSummary = proDuctInclusions(product);
 
     const selectedAddonItems = Object.keys(selectedItems || {})
       .map((id) => {
         const item = addonData?.find(
-          (addon) => String(addon._id) === String(id)
+          (addon) => String(addon._id) === String(id),
         );
 
         if (!item) return null;
@@ -624,23 +606,17 @@ const AddDecOrder = () => {
       })
       .filter(Boolean);
 
-    // Selected API Addons
     selectedAddonItems.forEach((item, index) => {
       addons += `\n  ${index + 1}. ${item.title}: ₹${item.price} × ${item.quantity} = ₹${item.totalPrice}`;
     });
 
-    // Manually added addons
-    const manualAddons = products?.filter(
-      (item) => item.name?.trim()
-    ) || [];
+    const manualAddons = products?.filter((item) => item.name?.trim()) || [];
 
     manualAddons.forEach((item, index) => {
       const addonIndex = selectedAddonItems.length + index + 1;
-
       addons += `\n  ${addonIndex}. ${item.name}: ₹${Number(item.price) || 0}`;
     });
 
-    // No addons
     if (!addons) {
       addons = "\n  None";
     }
@@ -661,8 +637,6 @@ const AddDecOrder = () => {
       inclusionText += `\n*Inclusions*:\n${customInclusionSummary}\n`;
     }
 
-
-    // Create the order summary string
     const orderSummary = `
   *Decoration Order Details*
   
@@ -678,7 +652,7 @@ const AddDecOrder = () => {
   
   Product site Url :${product?.productUrl || "N/A"}
   *Product Name*: ${dishName}
-  Product Image URL: ${ (product?.name === "Custom Product" && uploadedDesignName) ? encodeURI(`${BASE_URL}/api/uploads/compressed_webp/${uploadedDesignName}`) : encodeURI(getProductImageUrl(product)) || "N/A" }
+  Product Image URL: ${product?.name === "Custom Product" && uploadedDesignName ? encodeURI(`${BASE_URL}/api/uploads/compressed_webp/${uploadedDesignName}`) : encodeURI(getProductImageUrl(product)) || "N/A"}
   
   *Add-On Items*:
   ${addons}
@@ -689,24 +663,21 @@ ${inclusionText}
   Order Taken By: ${orderTakenBy}
     `;
 
-    // Copy the order summary to clipboard
     navigator.clipboard.writeText(orderSummary.trim());
-
-    // Alert the user
     alert("Order summary copied!");
   };
 
   useEffect(() => {
-    if (!addonIds || addonIds.length === 0) return; // wait until addonIds is available
+    if (!addonIds || addonIds.length === 0) return;
 
     const getAddons = async () => {
       try {
         const query = new URLSearchParams();
-        addonIds.forEach(id => {
+        addonIds.forEach((id) => {
           if (id) query.append("ids", id);
         });
 
-        if ([...query].length === 0) return; // no valid IDs
+        if ([...query].length === 0) return;
 
         const url = `${BASE_URL}/api/addon/get?${query.toString()}`;
         const response = await fetch(url);
@@ -795,13 +766,11 @@ ${inclusionText}
                       >
                         {/* Product Image */}
                         <div className="product-suggestion-image-wrapper">
-                          <img
-                            src={getProductImageUrl(item)}
+                          <ProductMediaPreview
+                            product={item}
                             alt={item.name || "Product"}
                             className="product-suggestion-image"
-                            onError={(e) => {
-                              e.currentTarget.style.display = "none";
-                            }}
+                            hideOnError
                           />
                         </div>
 
@@ -827,7 +796,6 @@ ${inclusionText}
                 <>
                   <div style={{ display: "flex", gap: "10px" }}>
                     <div>
-                      {/* costumer chcek======================== */}
                       <label htmlFor="customerNumber">Customer Number*</label>
                       <input
                         type="text"
@@ -842,12 +810,12 @@ ${inclusionText}
                             ...prev,
                             customerNumber: "",
                           }));
-                        }} // Remove non-digits as the user types
+                        }}
                         placeholder="Customer Number"
                         required
-                        maxLength={10} // Limit to 10 digits
-                        pattern="\d{10}" // Enforce exactly 10 digits
-                        inputMode="numeric" // Optimize for numeric input on mobile devices
+                        maxLength={10}
+                        pattern="\d{10}"
+                        inputMode="numeric"
                       />
                       {formErrors.customerNumber && (
                         <p style={{ color: "red", marginTop: "5px" }}>
@@ -858,7 +826,6 @@ ${inclusionText}
 
                     <div>
                       <label htmlFor="orderTakenBy">Order Taken By*</label>
-
                       <SearchWithDropDown
                         options={teams?.map((team) => team.name) || []}
                         selectedValue={orderTakenBy}
@@ -917,7 +884,6 @@ ${inclusionText}
                               date: "",
                             }));
                           }}
-                          // min={new Date().toISOString().split("T")[0]} // Directly setting min date is this need?
                           required
                         />
                         {formErrors.date && (
@@ -965,20 +931,23 @@ ${inclusionText}
             {showProductDetails && (
               <div className="product-image">
                 <div>
-                  <Image
-                    src={getProductImageUrl(product)}
+                  <ProductMediaPreview
+                    product={product}
+                    customImageFileName={uploadedDesignName}
                     alt="Product"
-                    width={200}
-                    height={200}
-                    onError={(e) => (e.target.style.display = "none")}
+                    style={{
+                      width: "200px",
+                      height: "200px",
+                      objectFit: "cover",
+                      borderRadius: "6px",
+                    }}
+                    hideOnError
                   />
                 </div>
                 <div style={{ fontSize: "18px" }}>₹ {productprice}</div>
               </div>
             )}
           </div>
-
-          {/* product details =================================================*/}
 
           {message === "Customer exists." && (
             <div
@@ -991,7 +960,6 @@ ${inclusionText}
               }}
             >
               <label>Product Inclusions:</label>
-
               {inclusion?.length > 0 ? (
                 <div
                   style={{ marginTop: "8px" }}
@@ -1081,7 +1049,6 @@ ${inclusionText}
                       <span className="upload-text">Choose an image</span>
                     </>
                   )}
-
                 </label>
                 <div>
                   {customOrderImage && (
@@ -1096,9 +1063,17 @@ ${inclusionText}
                   )}
                   {product?.name === "Custom Product" &&
                     customOrderImagePreview &&
-                    !isDesignUploaded && !loading && (
-                      <p style={{ color: "red", marginTop: "5px", fontSize: "13px" }}>
-                        Please submit the design image before creating the order.
+                    !isDesignUploaded &&
+                    !loading && (
+                      <p
+                        style={{
+                          color: "red",
+                          marginTop: "5px",
+                          fontSize: "13px",
+                        }}
+                      >
+                        Please submit the design image before creating the
+                        order.
                       </p>
                     )}
                 </div>
@@ -1263,21 +1238,6 @@ ${inclusionText}
               <div className="addon-heading">Select Addon Products</div>
 
               <div className="dropdown-container">
-                {/* <button
-                onClick={() => setDropdownOpen(!dropdownOpen)}
-                className="selectAddon-btn"
-              >
-                <div className="addon-inner-text">
-                  <span>Select Addon</span>
-
-                  <span
-                    className={`item-arrow ${dropdownOpen ? "arrow-down" : ""}`}
-                  >
-                    ›
-                  </span>
-                </div>
-              </button> */}
-
                 <div className="addon-menu">
                   <div className="addon-grid">
                     {addonData &&
@@ -1286,7 +1246,6 @@ ${inclusionText}
 
                         return (
                           <div className="item-row" key={item._id}>
-                            {/* PRODUCT SECTION */}
                             <div className="left-section">
                               <input
                                 type="checkbox"
@@ -1492,11 +1451,15 @@ ${inclusionText}
                       className="createOrder-btn"
                       type="button"
                       onClick={handleSubmit}
-                      disabled={lloading || loading || (product?.name === "Custom Product" &&
-                        customOrderImagePreview &&
-                        !isDesignUploaded)}
+                      disabled={
+                        lloading ||
+                        loading ||
+                        (product?.name === "Custom Product" &&
+                          customOrderImagePreview &&
+                          !isDesignUploaded)
+                      }
                     >
-                      {(lloading )? "Creating Order..." : "Create Order"}
+                      {lloading ? "Creating Order..." : "Create Order"}
                     </button>
                   )}
                 </div>
@@ -1508,11 +1471,15 @@ ${inclusionText}
                       onClick={(e) => {
                         handleSubmit(e, true);
                       }}
-                      disabled={lloading || loading || (product?.name === "Custom Product" &&
-                        customOrderImagePreview &&
-                        !isDesignUploaded)}
+                      disabled={
+                        lloading ||
+                        loading ||
+                        (product?.name === "Custom Product" &&
+                          customOrderImagePreview &&
+                          !isDesignUploaded)
+                      }
                     >
-                      {(lloading)
+                      {lloading
                         ? "Creating Emergency Order..."
                         : "Create Emergency Order"}
                     </button>
@@ -1544,12 +1511,12 @@ ${inclusionText}
                       value={newCustomerPhone}
                       onInput={(e) =>
                         setNewCustomerPhone(e.target.value.replace(/\D/g, ""))
-                      } // Remove non-digits as the user types
+                      }
                       placeholder="Customer Number"
                       required
-                      maxLength={10} // Limit to 10 digits
-                      pattern="\d{10}" // Enforce exactly 10 digits
-                      inputMode="numeric" // Optimize for numeric input on mobile devices
+                      maxLength={10}
+                      pattern="\d{10}"
+                      inputMode="numeric"
                     />
                   </label>
                   <br />
@@ -1593,7 +1560,6 @@ ${inclusionText}
           </p>
         )}
       </div>
-      {/* ================= ORDER SUMMARY ================= */}
       {product && (
         <div className="createDecor-container order-summary-container">
           <div className="summary-header">
@@ -1613,22 +1579,30 @@ ${inclusionText}
               </a>
             </div>
 
-            <div style={{ marginBottom: "8px" }}>
-              Product Image Url:{" "}
-              <a
-                href={
-                  (product?.name === "Custom Product" && uploadedDesignName)
-                    ? encodeURI(`${BASE_URL}/api/uploads/compressed_webp/${uploadedDesignName}`)
-                    : encodeURI(getProductImageUrl(product) || "")
-                }
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {(product?.name === "Custom Product" && uploadedDesignName)
-                  ? encodeURI(`${BASE_URL}/api/uploads/compressed_webp/${uploadedDesignName}`)
-                  : encodeURI(getProductImageUrl(product) || "N/A")}
-              </a>
-            </div>
+            {(() => {
+              const resolvedMedia = getPrimaryProductMedia(
+                product,
+                uploadedDesignName,
+              );
+              const encodedUrl = resolvedMedia.url
+                ? encodeURI(resolvedMedia.url)
+                : "";
+
+              return (
+                <div style={{ marginBottom: "8px" }}>
+                  {resolvedMedia.isVideo
+                    ? "Product Video Url: "
+                    : "Product Image Url: "}
+                  <a
+                    href={encodedUrl || "#"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {encodedUrl || "N/A"}
+                  </a>
+                </div>
+              );
+            })()}
             <div>
               <div> Product Name: {product?.name || ""}</div>
               <div> Product Price: ₹{product?.price || 0}</div>
@@ -1699,7 +1673,6 @@ ${inclusionText}
               <h4>Add-ons :</h4>
 
               <ul style={{ margin: 0, paddingLeft: "20px" }}>
-                {/* Selected Add-ons */}
                 {Object.keys(selectedItems || {}).map((id) => {
                   const item = addonData?.find(
                     (i) => String(i._id) === String(id),
@@ -1708,7 +1681,6 @@ ${inclusionText}
                   if (!item) return null;
 
                   const quantity = selectedItems[id]?.quantity || 1;
-
                   return (
                     <li key={`selected-${id}`} style={{ marginBottom: "8px" }}>
                       <div>

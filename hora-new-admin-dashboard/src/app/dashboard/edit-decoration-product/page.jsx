@@ -94,7 +94,7 @@ const getExistingMediaUrl = (media) => {
   if (/^https?:\/\//i.test(fileName)) return fileName;
 
   if (isVideoMedia(media)) {
-    return `${BASE_URL}/api/uploads/compressed_videos/${fileName}`;
+    return `${BASE_URL}/api/uploads/compressed_webp/${fileName}`;
   }
   return `${BASE_URL}/api/uploads/compressed_webp/${fileName.split(".")[0]}.webp`;
 };

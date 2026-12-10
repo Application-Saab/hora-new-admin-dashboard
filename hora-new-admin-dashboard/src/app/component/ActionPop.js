@@ -5,6 +5,8 @@ import axios from "axios";
 import * as XLSX from "xlsx";
 import CallChecklistContent from "./CallChecklistContent";
 import { BASE_URL, CREATE_WONDERLAND_EVENT, IMAGE_BASE_URL } from "@/utils/apiconstant";
+import { getAllProductMedia, getPrimaryProductMedia } from "@/utils/productMediaHelper";
+import ProductMediaPreview from "@/app/component/ProductMediaPreview";
 
 // const categoryMap = {
 //   "65a92271ae1586258ccd0628": "anniversary-decoration",
@@ -599,16 +601,16 @@ const ActionPopup = ({
     }
   };
 
-  const getProductImageUrl = (product) => {
-    const fileName = product?.featured_images?.[0]?.fileName;
+  // const getProductImageUrl = (product) => {
+  //   const fileName = product?.featured_images?.[0]?.fileName;
 
-    if (!fileName) return "";
+  //   if (!fileName) return "";
 
-    const decodedFileName = decodeURIComponent(fileName);
+  //   const decodedFileName = decodeURIComponent(fileName);
 
 
-    return `${BASE_URL}/api/uploads/compressed_webp/${decodedFileName.split(".")[0]}.webp`;
-  };
+  //   return `${BASE_URL}/api/uploads/compressed_webp/${decodedFileName.split(".")[0]}.webp`;
+  // };
 
   // share on whatsapp========================
   const sendOrderDetailsToWhatsAppDoc = () => {
@@ -649,14 +651,24 @@ const ActionPopup = ({
     // Order Type: ${orderType}\n
     let message = `Order Details:\n\nOrder ID: ${orderId}\nOrder Date: ${orderDate}\nAddress: ${address}\nGoogleMapLocation: ${googleMapUrl}\nArrival Time: ${orderTime}\n\n*Amount:₹${balanceAmount}`;
 
-
-    // Add Decoration Items
+// Add Decoration Items
     orderDetails?.items.forEach((item) => {
       const dec = item?.decoration;
       if (dec) {
-        // check if decoration exists
-        message += `\n\n*Product Name:* ${dec?.name}\n*Product Image URL: ${(dec?.name === "Custom Product" && orderDetails?.customProductImage) ? encodeURI(`${BASE_URL}/api/uploads/compressed_webp/${orderDetails?.customProductImage}`) : encodeURI(getProductImageUrl(dec)) || "N/A"}\n`;
-        const inclusionText = getCleanInclusionText(dec?.inclusion); // format inclusion text
+        const customImg =
+          dec?.name === "Custom Product"
+            ? orderDetails?.customProductImage || order?.customProductImage || ""
+            : "";
+        const resolvedMedia = getPrimaryProductMedia(dec, customImg);
+        const finalMediaUrl = resolvedMedia.url
+          ? encodeURI(resolvedMedia.url)
+          : "N/A";
+        const mediaLabel = resolvedMedia.isVideo
+          ? "Product Video URL"
+          : "Product Image URL";
+
+        message += `\n\n*Product Name:* ${dec?.name}\n*${mediaLabel}: ${finalMediaUrl}\n`;
+        const inclusionText = getCleanInclusionText(dec?.inclusion);
         message += `\n*Inclusion:* \n${inclusionText}`;
       }
     });
@@ -757,25 +769,31 @@ Event: ${orderDetails?.eventData?.[0]?.hostName || orderDetails?.eventName || "N
 
       // Product Details
 
-      // Product Details
-      for (const item of orderDetails?.items || []) {
+for (const item of orderDetails?.items || []) {
         const product = item?.decoration;
         if (!product) continue;
 
         const productName = product?.name || "N/A";
-
-
-
-        // Product Site URL
         const productUrl = product?.productUrl || "N/A";
+
+        const customImg =
+          productName === "Custom Product"
+            ? orderDetails?.customProductImage || order?.customProductImage || ""
+            : "";
+        const resolvedMedia = getPrimaryProductMedia(product, customImg);
+        const finalMediaUrl = resolvedMedia.url
+          ? encodeURI(resolvedMedia.url)
+          : "N/A";
+        const mediaLabel = resolvedMedia.isVideo
+          ? "Product Video URL"
+          : "Product Image URL";
 
         message += `
 
 Product Name: ${productName}
 Product site Url: ${productUrl}
-Product Image URL: ${(productName === "Custom Product" && orderDetails?.customProductImage) ? encodeURI(`${BASE_URL}/api/uploads/compressed_webp/${orderDetails?.customProductImage}`) : encodeURI(getProductImageUrl(product)) || "N/A"}
+${mediaLabel}: ${finalMediaUrl}
 `;
-
         // Inclusions
         const inclusionText = getCleanInclusionText(
           product?.inclusion || []
@@ -1604,24 +1622,24 @@ Order Taken By: ${orderTakenBy}`;
                                 <p>
                                   <strong>Product Price:</strong> {dec.price}
                                 </p>
-                                <p>
-                                  {order?.customProductImage ? (
-                                    <Image
-                                      src={`${BASE_URL}/api/uploads/compressed_webp/${order?.customProductImage}`}
-                                      width={200}
-                                      height={200}
-                                      alt="Custom Product"
-                                    />
-                                  ) : (
-                                    <Image
-                                      src={`${BASE_URL}/api/uploads/compressed_webp/${dec.featured_images?.[0]?.fileName?.split(".")[0]
-                                        }.webp`}
-                                      width={200}
-                                      height={200}
-                                      alt={`${dec.featured_images?.[0]?.fileName?.split(".")[0]}-name`}
-                                    />
-                                  )}
-                                </p>
+                              <div style={{ margin: "8px 0" }}>
+  <ProductMediaPreview
+    product={dec}
+    customImageFileName={
+      orderDetails?.customProductImage ||
+      order?.customProductImage ||
+      ""
+    }
+    alt={dec?.name || "Decoration Product"}
+    multi={true}
+    style={{
+      width: "220px",
+      height: "220px",
+      borderRadius: "8px",
+      border: "1px solid #e5e7eb",
+    }}
+  />
+</div>
                                 <div>{getItemInclusion(dec.inclusion)}</div>
 
                                 {orderDetails.customInclusion?.length > 0 && (
