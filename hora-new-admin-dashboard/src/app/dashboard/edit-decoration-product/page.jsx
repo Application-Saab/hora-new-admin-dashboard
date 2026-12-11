@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useMemo,
+} from "react";
 import axios from "axios";
 import {
   Alert,
@@ -79,6 +85,10 @@ const CROP_MAX_WIDTH = 480;
 const CROP_MAX_HEIGHT = 470;
 const CROP_ASPECT = CROP_MAX_WIDTH / CROP_MAX_HEIGHT;
 
+const formatComboLabel = (specs, type, material) => {
+  return [specs, type, material].filter(Boolean).join(", ");
+};
+
 const isVideoMedia = (media) => {
   if (!media) return false;
   if (typeof media === "object" && media.mediaType === "video") return true;
@@ -97,6 +107,90 @@ const getExistingMediaUrl = (media) => {
     return `${BASE_URL}/api/uploads/compressed_webp/${fileName}`;
   }
   return `${BASE_URL}/api/uploads/compressed_webp/${fileName.split(".")[0]}.webp`;
+};
+
+// Multi-word token substring search + relevance scoring (no scattered cross-word false positives)
+const getSearchMatchScore = (searchQuery, ...fields) => {
+  const q = String(searchQuery || "")
+    .trim()
+    .toLowerCase();
+  if (!q) return 1;
+
+  const haystack = fields
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase()
+    .replace(/[,._-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const tokens = q.split(/[\s,]+/).filter(Boolean);
+
+  // Every typed word/fragment must exist as an actual substring in Specs/Type/Material
+  const allTokensMatch = tokens.every((token) => haystack.includes(token));
+  if (!allTokensMatch) return 0;
+
+  if (haystack.startsWith(q)) return 4;
+  if (haystack.includes(q)) return 3;
+  if (tokens.some((t) => haystack.startsWith(t))) return 2;
+  return 1;
+};
+
+const filterAndSortOptions = (opts, inputValue, getFields) => {
+  const q = String(inputValue || "").trim();
+  if (!q) return opts;
+
+  return opts
+    .map((item) => ({
+      item,
+      score: getSearchMatchScore(q, ...getFields(item)),
+    }))
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .map((entry) => entry.item);
+};
+
+// Shared Popper props so dropdown always opens cleanly below the field inside Dialog
+const DROPDOWN_SLOT_PROPS = {
+  popper: {
+    placement: "bottom-start",
+    modifiers: [
+      {
+        name: "flip",
+        enabled: true,
+      },
+      {
+        name: "preventOverflow",
+        options: {
+          boundary: "viewport",
+        },
+      },
+      {
+        name: "offset",
+        options: {
+          offset: [0, 4],
+        },
+      },
+    ],
+    sx: {
+      zIndex: 1400,
+      minWidth: 280,
+    },
+  },
+  paper: {
+    elevation: 6,
+    sx: {
+      borderRadius: 2,
+      border: "1px solid #e2d7e0",
+      mt: 0.5,
+    },
+  },
+  listbox: {
+    sx: {
+      maxHeight: 280,
+      py: 0.5,
+    },
+  },
 };
 
 // ============================================================================
@@ -558,15 +652,15 @@ const DecorationEditor = () => {
 
   // Media States (Images + Videos)
   const [existingImages, setExistingImages] = useState([]);
-  const [newImages, setNewImages] = useState([]); // { file, preview, originalUrl, originalName, isVideo }
+  const [newImages, setNewImages] = useState([]);
   const [removedImages, setRemovedImages] = useState([]);
   const fileInputRef = useRef(null);
 
-  // Cropper States (New upload queue + Re-crop new image + Re-crop existing saved image)
-  const [cropQueue, setCropQueue] = useState([]); // [{ originalFile, originalUrl }]
+  // Cropper States
+  const [cropQueue, setCropQueue] = useState([]);
   const [cropTotalCount, setCropTotalCount] = useState(0);
   const [editingNewIndex, setEditingNewIndex] = useState(null);
-  const [editingExistingTarget, setEditingExistingTarget] = useState(null); // { imgObj, blobUrl }
+  const [editingExistingTarget, setEditingExistingTarget] = useState(null);
   const [loadingExistingCrop, setLoadingExistingCrop] = useState(false);
 
   const [inclusions, setInclusions] = useState([
@@ -586,7 +680,7 @@ const DecorationEditor = () => {
   const [executionPrice, setExecutionPrice] = useState(0);
   const [advancePercent, setAdvancePercent] = useState(0);
   const [option2Text, setOption2Text] = useState("");
-  const [nextId, setNextId] = useState(1);
+  const [nextId, setNextId] = useState(2);
   const [callChecklist, setCallChecklist] = useState({
     designType: {},
   });
@@ -618,7 +712,7 @@ const DecorationEditor = () => {
     if (subCategory) {
       try {
         const res = await axios.get(
-          `${BASE_URL}/api/meals/idByTag?tag=${encodeURIComponent(subCategory)}`,
+          `${BASE_URL}/api/meals/idByTag?tag=${encodeURIComponent(subCategory)}`
         );
         const result = res.data;
 
@@ -704,72 +798,97 @@ const DecorationEditor = () => {
     return vendorPrice;
   };
 
+  // Pre-build structured Specs combination options from `data`
+  const specsComboOptions = useMemo(() => {
+    return data
+      .filter((row) => row?.value)
+      .map((row, idx) => ({
+        uid: row._id || `${row.value}-${row.type}-${row.material}-${idx}`,
+        specs: row.value || "",
+        type: row.type || "",
+        material: row.material || "",
+        comboLabel: formatComboLabel(row.value, row.type, row.material),
+        row,
+      }));
+  }, [data]);
+
+  // Select exact combination row directly when picking from Specs dropdown
+  const handleSelectSpecsRow = (id, selectedOption) => {
+    setInclusions((prev) =>
+      prev.map((inc) => {
+        if (inc.id !== id) return inc;
+
+        if (!selectedOption || !selectedOption.row) {
+          const cleared = {
+            ...inc,
+            specs: "",
+            type: "",
+            material: "",
+            rentedConsumable: "",
+            moq: "",
+            customQuantity: "",
+            matchedRow: null,
+            price: 0,
+          };
+          cleared.previewText = buildPreviewText(cleared);
+          return cleared;
+        }
+
+        const matched = selectedOption.row;
+        const defaultQty =
+          inc.customQuantity ||
+          extractNumber(matched.minimumOrderQuantity) ||
+          1;
+
+        const customQuantity =
+          matched.materialCategory === "Consumable"
+            ? inc.customQuantity || defaultQty
+            : "";
+
+        const updated = {
+          ...inc,
+          specs: matched.value || "",
+          type: matched.type || "",
+          material: matched.material || "",
+          rentedConsumable: matched.materialCategory || "",
+          moq: matched.minimumOrderQuantity || "",
+          customQuantity,
+          matchedRow: matched,
+          price: getCalculatedPrice(
+            matched,
+            matched.materialCategory,
+            customQuantity
+          ),
+        };
+
+        updated.previewText = buildPreviewText(updated);
+        return updated;
+      })
+    );
+  };
+
   const handleSelectChangeInc = (id, field, value) => {
     setInclusions((prev) =>
       prev.map((inc) => {
         if (inc.id !== id) return inc;
 
+        const cleanValue = value || "";
         let updated = {
           ...inc,
-          [field]: value,
+          [field]: cleanValue,
         };
-
-        if (field === "specs") {
-          const firstMatch = data.find((row) => row.value === value);
-
-          if (firstMatch) {
-            updated = {
-              ...updated,
-              specs: firstMatch.value || "",
-              type: firstMatch.type || "",
-              material: firstMatch.material || "",
-              rentedConsumable: firstMatch.materialCategory || "",
-              moq: firstMatch.minimumOrderQuantity || "",
-              matchedRow: firstMatch,
-            };
-
-            const defaultQty =
-              updated.customQuantity ||
-              extractNumber(firstMatch.minimumOrderQuantity) ||
-              1;
-
-            updated.customQuantity =
-              firstMatch.materialCategory === "Consumable"
-                ? updated.customQuantity || defaultQty
-                : "";
-
-            updated.price = getCalculatedPrice(
-              firstMatch,
-              firstMatch.materialCategory,
-              updated.customQuantity,
-            );
-
-            updated.previewText = buildPreviewText(updated);
-            return updated;
-          } else {
-            updated = {
-              ...updated,
-              type: "",
-              material: "",
-              rentedConsumable: "",
-              moq: "",
-              customQuantity: "",
-              matchedRow: null,
-              price: 0,
-            };
-            updated.previewText = buildPreviewText(updated);
-            return updated;
-          }
-        }
 
         if (field === "type") {
           const firstMatch = data.find(
-            (row) => row.value === updated.specs && row.type === value,
+            (row) =>
+              (!updated.specs || row.value === updated.specs) &&
+              row.type === cleanValue
           );
 
-          if (firstMatch) {
+          if (firstMatch && cleanValue) {
             updated = {
               ...updated,
+              specs: updated.specs || firstMatch.value || "",
               type: firstMatch.type || "",
               material: firstMatch.material || "",
               rentedConsumable: firstMatch.materialCategory || "",
@@ -779,17 +898,20 @@ const DecorationEditor = () => {
 
             if (firstMatch.materialCategory !== "Consumable") {
               updated.customQuantity = "";
+            } else if (!updated.customQuantity) {
+              updated.customQuantity =
+                extractNumber(firstMatch.minimumOrderQuantity) || 1;
             }
 
             updated.price = getCalculatedPrice(
               firstMatch,
               firstMatch.materialCategory,
-              updated.customQuantity,
+              updated.customQuantity
             );
           } else {
             updated = {
               ...updated,
-              type: value,
+              type: cleanValue,
               material: "",
               rentedConsumable: "",
               moq: "",
@@ -806,14 +928,16 @@ const DecorationEditor = () => {
         if (field === "material") {
           const exactMatch = data.find(
             (row) =>
-              row.value === updated.specs &&
-              row.type === updated.type &&
-              row.material === value,
+              (!updated.specs || row.value === updated.specs) &&
+              (!updated.type || row.type === updated.type) &&
+              row.material === cleanValue
           );
 
-          if (exactMatch) {
+          if (exactMatch && cleanValue) {
             updated = {
               ...updated,
+              specs: updated.specs || exactMatch.value || "",
+              type: updated.type || exactMatch.type || "",
               material: exactMatch.material || "",
               rentedConsumable: exactMatch.materialCategory || "",
               moq: exactMatch.minimumOrderQuantity || "",
@@ -822,17 +946,20 @@ const DecorationEditor = () => {
 
             if (exactMatch.materialCategory !== "Consumable") {
               updated.customQuantity = "";
+            } else if (!updated.customQuantity) {
+              updated.customQuantity =
+                extractNumber(exactMatch.minimumOrderQuantity) || 1;
             }
 
             updated.price = getCalculatedPrice(
               exactMatch,
               exactMatch.materialCategory,
-              updated.customQuantity,
+              updated.customQuantity
             );
           } else {
             updated = {
               ...updated,
-              material: value,
+              material: cleanValue,
               rentedConsumable: "",
               moq: "",
               customQuantity: "",
@@ -846,7 +973,7 @@ const DecorationEditor = () => {
         }
 
         return updated;
-      }),
+      })
     );
   };
 
@@ -863,20 +990,21 @@ const DecorationEditor = () => {
         updated.price = getCalculatedPrice(
           updated.matchedRow,
           updated.rentedConsumable,
-          value,
+          value
         );
 
         updated.previewText = buildPreviewText(updated);
         return updated;
-      }),
+      })
     );
   };
 
   const handleAddInclusion = () => {
+    const uniqueId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setInclusions((prev) => [
       ...prev,
       {
-        id: nextId,
+        id: uniqueId,
         specs: "",
         type: "",
         material: "",
@@ -897,29 +1025,98 @@ const DecorationEditor = () => {
     }
   };
 
-  const getFilteredTypes = (specs) => {
-    if (!specs) return options.type;
-    return [
-      ...new Set(
-        data
-          .filter((row) => row.value === specs)
-          .map((row) => row.type)
-          .filter(Boolean),
-      ),
-    ];
+  // Filtered Type options with full specs + material combination context
+  const getFilteredTypeOptions = (specs) => {
+    const matchingRows = specs
+      ? data.filter((row) => row.value === specs)
+      : data;
+
+    const map = new Map();
+    matchingRows.forEach((row) => {
+      if (!row.type) return;
+      if (!map.has(row.type)) {
+        map.set(row.type, {
+          value: row.type,
+          materials: new Set(),
+          specsList: new Set(),
+          combos: new Set(),
+        });
+      }
+      const entry = map.get(row.type);
+      if (row.material) entry.materials.add(row.material);
+      if (row.value) entry.specsList.add(row.value);
+      const combo = formatComboLabel(row.value, row.type, row.material);
+      if (combo) entry.combos.add(combo);
+    });
+
+    if (map.size === 0 && !specs) {
+      return options.type.map((t) => ({
+        value: t,
+        label: t,
+        subLabel: "",
+        searchText: t,
+      }));
+    }
+
+    return Array.from(map.values()).map((entry) => {
+      const matList = Array.from(entry.materials);
+      return {
+        value: entry.value,
+        label: entry.value,
+        subLabel: matList.length > 0 ? matList.join(" • ") : "",
+        searchText: [
+          entry.value,
+          ...Array.from(entry.specsList),
+          ...matList,
+          ...Array.from(entry.combos),
+        ].join(" "),
+      };
+    });
   };
 
-  const getFilteredMaterials = (specs, type) => {
+  // Filtered Material options with full specs + type + material combination context
+  const getFilteredMaterialOptions = (specs, type) => {
     let filtered = data;
     if (specs) filtered = filtered.filter((row) => row.value === specs);
     if (type) filtered = filtered.filter((row) => row.type === type);
-    return [...new Set(filtered.map((row) => row.material).filter(Boolean))];
+
+    const map = new Map();
+    filtered.forEach((row) => {
+      if (!row.material) return;
+      if (!map.has(row.material)) {
+        map.set(row.material, {
+          value: row.material,
+          combos: new Set(),
+        });
+      }
+      const combo = formatComboLabel(row.value, row.type, row.material);
+      if (combo) map.get(row.material).combos.add(combo);
+    });
+
+    if (map.size === 0 && !specs && !type) {
+      return options.material.map((m) => ({
+        value: m,
+        label: m,
+        comboLabel: m,
+        searchText: m,
+      }));
+    }
+
+    return Array.from(map.values()).map((entry) => {
+      const combos = Array.from(entry.combos);
+      return {
+        value: entry.value,
+        label: entry.value,
+        comboLabel: combos[0] || entry.value,
+        searchText: [entry.value, ...combos].join(" "),
+      };
+    });
   };
 
   const fetchSecondAPI = async (_id) => {
     try {
       const response = await axios.get(
-        `${BASE_URL}/api/Decoration/searchByTag/${_id}`,
+        `${BASE_URL}/api/Decoration/searchByTag/${_id}`
       );
       const resData = response.data;
 
@@ -949,7 +1146,7 @@ const DecorationEditor = () => {
         setter(
           url.includes("admin_meals_list")
             ? resData.data.meal || []
-            : resData.data.configuration || [],
+            : resData.data.configuration || []
         );
       }
     } catch (error) {
@@ -973,23 +1170,36 @@ const DecorationEditor = () => {
     if (item.inclusionVariables && item.inclusionVariables.length > 0) {
       setMode("Option1");
 
-      let mapped;
-      if (typeof item?.inclusionVariables === "string") {
-        mapped = JSON.parse(item?.inclusionVariables)?.map((inc, index) => ({
-          ...inc,
-          id: index + 1,
-        }));
-      } else {
-        mapped = item.inclusionVariables.map((inc, index) => ({
-          ...inc,
-          id: inc.id || index + 1,
-        }));
-      }
+      const rawVars =
+        typeof item?.inclusionVariables === "string"
+          ? JSON.parse(item.inclusionVariables)
+          : item.inclusionVariables;
+
+      const mapped = (rawVars || []).map((inc, index) => ({
+        ...inc,
+        id: `saved-${index + 1}-${Date.now()}`,
+      }));
 
       setInclusions(mapped);
       setNextId(mapped.length + 1);
     } else {
       setMode("Option2");
+
+      setInclusions([
+        {
+          id: `init-1-${Date.now()}`,
+          specs: "",
+          type: "",
+          material: "",
+          rentedConsumable: "",
+          moq: "",
+          customQuantity: "",
+          matchedRow: null,
+          price: 0,
+          previewText: "",
+        },
+      ]);
+      setNextId(2);
 
       const inclusionText = item.inclusion
         ?.map((i) => i.replace(/<[^>]*>/g, ""))
@@ -1056,7 +1266,6 @@ const DecorationEditor = () => {
     e.target.value = "";
   };
 
-  // Open Cropper for an ALREADY SAVED image
   const handleRecropExistingImage = async (imgObj) => {
     if (isVideoMedia(imgObj)) return;
     const imageUrl = getExistingMediaUrl(imgObj);
@@ -1064,7 +1273,6 @@ const DecorationEditor = () => {
 
     try {
       setLoadingExistingCrop(true);
-      // Fetch as blob to avoid CORS canvas taint issues when exporting cropped image
       const response = await fetch(imageUrl);
       const blob = await response.blob();
       const blobUrl = URL.createObjectURL(blob);
@@ -1076,7 +1284,6 @@ const DecorationEditor = () => {
       });
     } catch (err) {
       console.error("Failed to fetch image for cropping:", err);
-      // Fallback to direct URL if fetch blocked
       setEditingNewIndex(null);
       setEditingExistingTarget({
         imgObj,
@@ -1087,7 +1294,6 @@ const DecorationEditor = () => {
     }
   };
 
-  // Open Cropper for a NEWLY UPLOADED image
   const handleRecropNewImage = (index) => {
     const target = newImages[index];
     if (!target || target.isVideo) return;
@@ -1095,9 +1301,7 @@ const DecorationEditor = () => {
     setEditingNewIndex(index);
   };
 
-  // Confirm Crop from Modal
   const handleConfirmCrop = (croppedFile, croppedPreviewUrl) => {
-    // Case A: Re-cropped an already saved image -> mark old one removed, add cropped file to newImages
     if (editingExistingTarget) {
       const { imgObj, blobUrl } = editingExistingTarget;
       if (blobUrl && blobUrl.startsWith("blob:")) {
@@ -1106,7 +1310,7 @@ const DecorationEditor = () => {
 
       setRemovedImages((prev) => [...prev, imgObj]);
       setExistingImages((prev) =>
-        prev.filter((i) => i.fileName !== imgObj.fileName),
+        prev.filter((i) => i.fileName !== imgObj.fileName)
       );
 
       setNewImages((prev) => [
@@ -1125,7 +1329,6 @@ const DecorationEditor = () => {
       return;
     }
 
-    // Case B: Re-cropped an image already inside newImages
     if (editingNewIndex !== null) {
       setNewImages((prev) =>
         prev.map((item, idx) => {
@@ -1136,13 +1339,12 @@ const DecorationEditor = () => {
             file: croppedFile,
             preview: croppedPreviewUrl,
           };
-        }),
+        })
       );
       setEditingNewIndex(null);
       return;
     }
 
-    // Case C: Next image from fresh upload queue
     const currentQueueItem = cropQueue[0];
     if (currentQueueItem) {
       setNewImages((prev) => [
@@ -1186,7 +1388,7 @@ const DecorationEditor = () => {
   const removeExistingImage = (img) => {
     setRemovedImages((prev) => [...prev, img]);
     setExistingImages((prev) =>
-      prev.filter((i) => i.fileName !== img.fileName),
+      prev.filter((i) => i.fileName !== img.fileName)
     );
   };
 
@@ -1223,7 +1425,21 @@ const DecorationEditor = () => {
     setCropQueue([]);
     setEditingNewIndex(null);
     setEditingExistingTarget(null);
-    setInclusions([]);
+    setInclusions([
+      {
+        id: 1,
+        specs: "",
+        type: "",
+        material: "",
+        rentedConsumable: "",
+        moq: "",
+        customQuantity: "",
+        matchedRow: null,
+        price: 0,
+        previewText: "",
+      },
+    ]);
+    setNextId(2);
   };
 
   const handleSaveChanges = async () => {
@@ -1242,12 +1458,10 @@ const DecorationEditor = () => {
       formData.append("tag", JSON.stringify(selectedTags));
       formData.append("designType", JSON.stringify(callChecklist.designType));
 
-      // Unified NEW MEDIA (Cropped Images & Videos under `featured_images`)
       newImages.forEach((item) => {
         formData.append("featured_images", item.file);
       });
 
-      // REMOVED MEDIA (Images & Videos)
       formData.append("removedImages", JSON.stringify(removedImages));
 
       if (mode === "Option1") {
@@ -1268,24 +1482,25 @@ const DecorationEditor = () => {
             .filter(Boolean)
             .map(
               (line) =>
-                `<div>${line.startsWith("-") ? line : `-${line}`}</div>`,
+                `<div>${line.startsWith("-") ? line : `-${line}`}</div>`
             )
             .join(""),
         ];
 
+        formData.append("inclusionVariables", JSON.stringify([]));
         formData.append("inclusion", JSON.stringify(formatted));
       }
 
       const response = await axios.post(
         BASE_URL + EDIT_DECORATION_PRODUCT,
-        formData,
+        formData
       );
       const result = response.data;
 
       if (result.error === false) {
         showToast(
           result.message || "Decoration updated successfully!",
-          "success",
+          "success"
         );
         if (selectedSubCategory) {
           await handleSelectChange({
@@ -1300,7 +1515,7 @@ const DecorationEditor = () => {
       console.error("Save error:", error);
       showToast(
         error?.response?.data?.message || "Error saving changes",
-        "error",
+        "error"
       );
     } finally {
       setSaving(false);
@@ -1323,13 +1538,13 @@ const DecorationEditor = () => {
           return { ...i, price: num, previewText };
         }
         return i;
-      }),
+      })
     );
   };
 
   const handlePreviewChange = (id, value) => {
     setInclusions((prev) =>
-      prev.map((i) => (i.id === id ? { ...i, previewText: value } : i)),
+      prev.map((i) => (i.id === id ? { ...i, previewText: value } : i))
     );
   };
 
@@ -1367,12 +1582,12 @@ const DecorationEditor = () => {
 
       setResponseData((prev) =>
         prev.map((row) =>
-          row._id === item._id ? { ...row, status: newStatus } : row,
-        ),
+          row._id === item._id ? { ...row, status: newStatus } : row
+        )
       );
       showToast(
         `Status updated to ${newStatus === 1 ? "Active" : "Inactive"}`,
-        "success",
+        "success"
       );
     } catch (error) {
       console.error("Status toggle error:", error);
@@ -1381,11 +1596,11 @@ const DecorationEditor = () => {
   };
 
   const decorationCategories = mealProductTypes.filter((type) =>
-    type.configurationId?.some((config) => config.name === "Decoration"),
+    type.configurationId?.some((config) => config.name === "Decoration")
   );
 
   const selectedTagObjects = decorationCategories.filter((cat) =>
-    selectedTags.includes(cat._id),
+    selectedTags.includes(cat._id)
   );
 
   const filteredData = responseData.filter((item) => {
@@ -1421,24 +1636,24 @@ const DecorationEditor = () => {
   const activeCropSrc = isRecroppingExisting
     ? editingExistingTarget.blobUrl
     : isRecroppingNew
-      ? newImages[editingNewIndex].originalUrl ||
-        newImages[editingNewIndex].preview
-      : cropQueue[0]?.originalUrl || null;
+    ? newImages[editingNewIndex].originalUrl ||
+      newImages[editingNewIndex].preview
+    : cropQueue[0]?.originalUrl || null;
 
   const activeCropFileName = isRecroppingExisting
     ? editingExistingTarget.imgObj.fileName || "image.jpg"
     : isRecroppingNew
-      ? newImages[editingNewIndex].originalName ||
-        newImages[editingNewIndex].file.name
-      : cropQueue[0]?.originalFile?.name || "image.jpg";
+    ? newImages[editingNewIndex].originalName ||
+      newImages[editingNewIndex].file.name
+    : cropQueue[0]?.originalFile?.name || "image.jpg";
 
   const activeQueueLabel = isRecroppingExisting
     ? "Editing Saved Image"
     : isRecroppingNew
-      ? "Re-cropping Image"
-      : cropTotalCount > 1
-        ? `Image ${cropTotalCount - cropQueue.length + 1} of ${cropTotalCount}`
-        : null;
+    ? "Re-cropping Image"
+    : cropTotalCount > 1
+    ? `Image ${cropTotalCount - cropQueue.length + 1} of ${cropTotalCount}`
+    : null;
 
   return (
     <Box
@@ -1690,7 +1905,7 @@ const DecorationEditor = () => {
                       <Stack direction="row" flexWrap="wrap" gap={0.6}>
                         {item.tag?.map((tagId) => {
                           const tag = mealProductTypes.find(
-                            (t) => t._id === tagId,
+                            (t) => t._id === tagId
                           );
                           return (
                             <Chip
@@ -1917,6 +2132,7 @@ const DecorationEditor = () => {
                   </Grid>
                 </Paper>
 
+                {/* 2. PRODUCT MEDIA */}
                 <Paper
                   elevation={0}
                   sx={{
@@ -1998,7 +2214,6 @@ const DecorationEditor = () => {
                   {/* Existing + New Media Grid */}
                   {(existingImages.length > 0 || newImages.length > 0) && (
                     <Grid container spacing={2} sx={{ mt: 1.5 }}>
-                      {/* EXISTING SAVED MEDIA */}
                       {existingImages.map((img) => {
                         const isVid = isVideoMedia(img);
                         const src = getExistingMediaUrl(img);
@@ -2262,7 +2477,7 @@ const DecorationEditor = () => {
                   )}
                 </Paper>
 
-                {/* 3. DESIGN TYPE CHECKLIST (Clean MUI Grid + Search) */}
+                {/* 3. DESIGN TYPE CHECKLIST */}
                 <Paper
                   elevation={0}
                   sx={{
@@ -2273,11 +2488,11 @@ const DecorationEditor = () => {
                 >
                   {(() => {
                     const selectedDesignList = DESIGN_TYPE_OPTIONS.filter(
-                      (opt) => Boolean(callChecklist.designType?.[opt]),
+                      (opt) => Boolean(callChecklist.designType?.[opt])
                     );
                     const filteredDesignOptions = DESIGN_TYPE_OPTIONS.filter(
                       (opt) =>
-                        opt.toLowerCase().includes(designSearch.toLowerCase()),
+                        opt.toLowerCase().includes(designSearch.toLowerCase())
                     );
 
                     return (
@@ -2371,7 +2586,6 @@ const DecorationEditor = () => {
                           </Stack>
                         </Stack>
 
-                        {/* Selected Chips Summary Bar */}
                         {selectedDesignList.length > 0 && (
                           <Box
                             sx={{
@@ -2416,11 +2630,10 @@ const DecorationEditor = () => {
                           </Box>
                         )}
 
-                        {/* Clean Responsive Checkbox Cards Grid */}
                         <Grid container spacing={1.2}>
                           {filteredDesignOptions.map((item) => {
                             const isChecked = Boolean(
-                              callChecklist.designType?.[item],
+                              callChecklist.designType?.[item]
                             );
                             return (
                               <Grid size={{ xs: 12, sm: 6, md: 3 }} key={item}>
@@ -2509,7 +2722,25 @@ const DecorationEditor = () => {
                       <RadioGroup
                         row
                         value={mode}
-                        onChange={(e) => setMode(e.target.value)}
+                        onChange={(e) => {
+                          const nextMode = e.target.value;
+                          if (
+                            nextMode === "Option2" &&
+                            !option2Text.trim() &&
+                            summaryText.trim()
+                          ) {
+                            setOption2Text(
+                              summaryText
+                                .split("\n")
+                                .filter(Boolean)
+                                .map((line) =>
+                                  line.startsWith("-") ? line : `- ${line}`
+                                )
+                                .join("\n")
+                            );
+                          }
+                          setMode(nextMode);
+                        }}
                       >
                         <FormControlLabel
                           value="Option1"
@@ -2574,11 +2805,59 @@ const DecorationEditor = () => {
 
                       <Stack spacing={2}>
                         {inclusions.map((inc, idx) => {
-                          const filteredTypes = getFilteredTypes(inc.specs);
-                          const filteredMaterials = getFilteredMaterials(
-                            inc.specs,
-                            inc.type,
+                          const filteredTypeOptions = getFilteredTypeOptions(
+                            inc.specs
                           );
+                          const filteredMaterialOptions =
+                            getFilteredMaterialOptions(inc.specs, inc.type);
+
+                          const selectedSpecsOption =
+                            specsComboOptions.find(
+                              (opt) =>
+                                (inc.matchedRow &&
+                                  opt.row === inc.matchedRow) ||
+                                (opt.specs === inc.specs &&
+                                  opt.type === inc.type &&
+                                  opt.material === inc.material)
+                            ) ||
+                            (inc.specs
+                              ? {
+                                  uid: `custom-${inc.id}`,
+                                  specs: inc.specs,
+                                  type: inc.type,
+                                  material: inc.material,
+                                  comboLabel: formatComboLabel(
+                                    inc.specs,
+                                    inc.type,
+                                    inc.material
+                                  ),
+                                  row: inc.matchedRow,
+                                }
+                              : null);
+
+                          const selectedTypeOption = inc.type
+                            ? filteredTypeOptions.find(
+                                (o) => o.value === inc.type
+                              ) || {
+                                value: inc.type,
+                                label: inc.type,
+                                subLabel: "",
+                              }
+                            : null;
+
+                          const selectedMaterialOption = inc.material
+                            ? filteredMaterialOptions.find(
+                                (o) => o.value === inc.material
+                              ) || {
+                                value: inc.material,
+                                label: inc.material,
+                                comboLabel: formatComboLabel(
+                                  inc.specs,
+                                  inc.type,
+                                  inc.material
+                                ),
+                              }
+                            : null;
 
                           return (
                             <Card
@@ -2649,97 +2928,215 @@ const DecorationEditor = () => {
                                 </Stack>
 
                                 <Grid container spacing={1.5}>
-                                  <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
-                                    <FormControl
-                                      fullWidth
+                                  {/* Searchable Specs with full combination display */}
+                                  <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                                    <Autocomplete
                                       size="small"
-                                      sx={{ bgcolor: "#fff" }}
-                                    >
-                                      <InputLabel>Specs</InputLabel>
-                                      <Select
-                                        label="Specs"
-                                        value={inc.specs}
-                                        onChange={(e) =>
-                                          handleSelectChangeInc(
-                                            inc.id,
-                                            "specs",
-                                            e.target.value,
-                                          )
-                                        }
-                                      >
-                                        <MenuItem value="">
-                                          <em>Select Specs</em>
-                                        </MenuItem>
-                                        {options.specs.map((o, i) => (
-                                          <MenuItem key={i} value={o}>
-                                            {o}
-                                          </MenuItem>
-                                        ))}
-                                      </Select>
-                                    </FormControl>
+                                      fullWidth
+                                      options={specsComboOptions}
+                                      value={selectedSpecsOption}
+                                      onChange={(_, newValue) =>
+                                        handleSelectSpecsRow(inc.id, newValue)
+                                      }
+                                      getOptionLabel={(option) =>
+                                        typeof option === "string"
+                                          ? option
+                                          : option.specs || ""
+                                      }
+                                      isOptionEqualToValue={(option, val) =>
+                                        option.uid === val?.uid
+                                      }
+                                      filterOptions={(opts, { inputValue }) =>
+                                        filterAndSortOptions(
+                                          opts,
+                                          inputValue,
+                                          (o) => [o.comboLabel]
+                                        )
+                                      }
+                                      slotProps={DROPDOWN_SLOT_PROPS}
+                                      renderOption={(props, option) => {
+                                        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                                        const { key, ...optionProps } = props;
+                                        return (
+                                          <li key={option.uid} {...optionProps}>
+                                            <Box sx={{ py: 0.2 }}>
+                                              <Typography
+                                                variant="body2"
+                                                fontWeight={600}
+                                                color="#1e1420"
+                                              >
+                                                {option.comboLabel}
+                                              </Typography>
+                                              {option.row
+                                                ?.vendorMaterialPrice !==
+                                                undefined && (
+                                                <Typography
+                                                  variant="caption"
+                                                  color="text.secondary"
+                                                >
+                                                  {option.row
+                                                    .materialCategory ||
+                                                    "-"}{" "}
+                                                  • ₹
+                                                  {
+                                                    option.row
+                                                      .vendorMaterialPrice
+                                                  }
+                                                </Typography>
+                                              )}
+                                            </Box>
+                                          </li>
+                                        );
+                                      }}
+                                      renderInput={(params) => (
+                                        <TextField
+                                          {...params}
+                                          label="Specs"
+                                          placeholder="Search specs, type, material..."
+                                          sx={{ bgcolor: "#fff" }}
+                                        />
+                                      )}
+                                    />
                                   </Grid>
 
-                                  <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
-                                    <FormControl
-                                      fullWidth
+                                  {/* Searchable Type */}
+                                  <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                                    <Autocomplete
                                       size="small"
-                                      sx={{ bgcolor: "#fff" }}
-                                    >
-                                      <InputLabel>Type</InputLabel>
-                                      <Select
-                                        label="Type"
-                                        value={inc.type}
-                                        onChange={(e) =>
-                                          handleSelectChangeInc(
-                                            inc.id,
-                                            "type",
-                                            e.target.value,
-                                          )
-                                        }
-                                      >
-                                        <MenuItem value="">
-                                          <em>Select Type</em>
-                                        </MenuItem>
-                                        {filteredTypes?.map((o, i) => (
-                                          <MenuItem key={i} value={o}>
-                                            {o}
-                                          </MenuItem>
-                                        ))}
-                                      </Select>
-                                    </FormControl>
+                                      fullWidth
+                                      options={filteredTypeOptions}
+                                      value={selectedTypeOption}
+                                      onChange={(_, newValue) =>
+                                        handleSelectChangeInc(
+                                          inc.id,
+                                          "type",
+                                          newValue ? newValue.value : ""
+                                        )
+                                      }
+                                      getOptionLabel={(option) =>
+                                        typeof option === "string"
+                                          ? option
+                                          : option.label || ""
+                                      }
+                                      isOptionEqualToValue={(option, val) =>
+                                        option.value === val?.value
+                                      }
+                                      filterOptions={(opts, { inputValue }) =>
+                                        filterAndSortOptions(
+                                          opts,
+                                          inputValue,
+                                          (o) => [
+                                            o.label,
+                                            o.subLabel,
+                                            o.searchText,
+                                          ]
+                                        )
+                                      }
+                                      slotProps={DROPDOWN_SLOT_PROPS}
+                                      renderOption={(props, option) => {
+                                        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                                        const { key, ...optionProps } = props;
+                                        return (
+                                          <li
+                                            key={option.value}
+                                            {...optionProps}
+                                          >
+                                            <Box sx={{ py: 0.2 }}>
+                                              <Typography
+                                                variant="body2"
+                                                fontWeight={600}
+                                              >
+                                                {option.label}
+                                              </Typography>
+                                              {option.subLabel && (
+                                                <Typography
+                                                  variant="caption"
+                                                  color="text.secondary"
+                                                  display="block"
+                                                >
+                                                  {option.subLabel}
+                                                </Typography>
+                                              )}
+                                            </Box>
+                                          </li>
+                                        );
+                                      }}
+                                      renderInput={(params) => (
+                                        <TextField
+                                          {...params}
+                                          label="Type"
+                                          placeholder="Search type..."
+                                          sx={{ bgcolor: "#fff" }}
+                                        />
+                                      )}
+                                    />
                                   </Grid>
 
-                                  <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
-                                    <FormControl
-                                      fullWidth
+                                  {/* Searchable Material with combination label */}
+                                  <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+                                    <Autocomplete
                                       size="small"
-                                      sx={{ bgcolor: "#fff" }}
-                                    >
-                                      <InputLabel>Material</InputLabel>
-                                      <Select
-                                        label="Material"
-                                        value={inc.material}
-                                        onChange={(e) =>
-                                          handleSelectChangeInc(
-                                            inc.id,
-                                            "material",
-                                            e.target.value,
-                                          )
-                                        }
-                                      >
-                                        <MenuItem value="">
-                                          <em>Select Material</em>
-                                        </MenuItem>
-                                        {filteredMaterials?.map((o, i) => (
-                                          <MenuItem key={i} value={o}>
-                                            {o}
-                                          </MenuItem>
-                                        ))}
-                                      </Select>
-                                    </FormControl>
+                                      fullWidth
+                                      options={filteredMaterialOptions}
+                                      value={selectedMaterialOption}
+                                      onChange={(_, newValue) =>
+                                        handleSelectChangeInc(
+                                          inc.id,
+                                          "material",
+                                          newValue ? newValue.value : ""
+                                        )
+                                      }
+                                      getOptionLabel={(option) =>
+                                        typeof option === "string"
+                                          ? option
+                                          : option.label || ""
+                                      }
+                                      isOptionEqualToValue={(option, val) =>
+                                        option.value === val?.value
+                                      }
+                                      filterOptions={(opts, { inputValue }) =>
+                                        filterAndSortOptions(
+                                          opts,
+                                          inputValue,
+                                          (o) => [
+                                            o.label,
+                                            o.comboLabel,
+                                            o.searchText,
+                                          ]
+                                        )
+                                      }
+                                      slotProps={DROPDOWN_SLOT_PROPS}
+                                      renderOption={(props, option) => {
+                                        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                                        const { key, ...optionProps } = props;
+                                        return (
+                                          <li
+                                            key={option.value}
+                                            {...optionProps}
+                                          >
+                                            <Box sx={{ py: 0.2 }}>
+                                              <Typography
+                                                variant="body2"
+                                                fontWeight={600}
+                                              >
+                                                {option.comboLabel}
+                                              </Typography>
+                                            </Box>
+                                          </li>
+                                        );
+                                      }}
+                                      renderInput={(params) => (
+                                        <TextField
+                                          {...params}
+                                          label="Material"
+                                          placeholder="Search material..."
+                                          sx={{ bgcolor: "#fff" }}
+                                        />
+                                      )}
+                                    />
                                   </Grid>
 
-                                  <Grid size={{ xs: 6, sm: 4, md: 1.6 }}>
+                                  <Grid size={{ xs: 6, sm: 4, md: 1.5 }}>
                                     <TextField
                                       fullWidth
                                       size="small"
@@ -2750,7 +3147,7 @@ const DecorationEditor = () => {
                                     />
                                   </Grid>
 
-                                  <Grid size={{ xs: 6, sm: 4, md: 1.2 }}>
+                                  <Grid size={{ xs: 6, sm: 4, md: 1.1 }}>
                                     <TextField
                                       fullWidth
                                       size="small"
@@ -2772,7 +3169,7 @@ const DecorationEditor = () => {
                                         onChange={(e) =>
                                           handleCustomQuantityChange(
                                             inc.id,
-                                            e.target.value,
+                                            e.target.value
                                           )
                                         }
                                         sx={{ bgcolor: "#fff" }}
@@ -2799,7 +3196,7 @@ const DecorationEditor = () => {
                                       onChange={(e) =>
                                         handlePriceChange(
                                           inc.id,
-                                          e.target.value,
+                                          e.target.value
                                         )
                                       }
                                       sx={{ bgcolor: "#fff" }}
@@ -2815,7 +3212,7 @@ const DecorationEditor = () => {
                                       onChange={(e) =>
                                         handlePreviewChange(
                                           inc.id,
-                                          e.target.value,
+                                          e.target.value
                                         )
                                       }
                                       sx={{ bgcolor: "#fff" }}
@@ -2861,7 +3258,7 @@ const DecorationEditor = () => {
                               value={executionPrice}
                               onChange={(e) =>
                                 setExecutionPrice(
-                                  parseFloat(e.target.value) || 0,
+                                  parseFloat(e.target.value) || 0
                                 )
                               }
                               sx={{ bgcolor: "#fff" }}
@@ -2878,7 +3275,7 @@ const DecorationEditor = () => {
                               value={advancePercent}
                               onChange={(e) =>
                                 setAdvancePercent(
-                                  parseFloat(e.target.value) || 0,
+                                  parseFloat(e.target.value) || 0
                                 )
                               }
                               sx={{ bgcolor: "#fff" }}
