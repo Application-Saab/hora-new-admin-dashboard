@@ -190,7 +190,7 @@ const Capsuletracking = () => {
                   <th>Order ID</th>
                   <th>Created At</th>
                   <th>Capsule Link</th>
-                  <th>Total Photos</th>
+                  <th>Total Photos / Video</th>
                   <th>Total From Drive</th>
                   <th>Status</th>
                   <th>Total Registered users</th>
@@ -206,6 +206,7 @@ const Capsuletracking = () => {
                   <th>First Device Type</th>
                   <th>Second Device Type</th>
                   <th>Uploaded By app</th>
+                  <th>Reason</th>
                 </tr>
               ) : (
                 // User Table Headers
@@ -269,7 +270,7 @@ const Capsuletracking = () => {
                                 {order?.orderWebLink}
                               </a>
                             </td>
-                            <td>{order?.counts?.imageCount || 0}</td>
+                            <td>{(order?.counts?.imageCount || 0) + (order?.counts?.videoCount || 0) || 0}</td>
 
                             {/* Drive Count aur payload handling */}
                             <td>
@@ -382,6 +383,7 @@ const Capsuletracking = () => {
                                 {order?.imageUploadByApp === true ? "yes" : "no" || "-"}
                               </span>
                               </td>
+                            <td>{order?.folderStatusReason || "-"}</td>
                           </>
                         );
                       })()

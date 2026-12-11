@@ -22,6 +22,7 @@ import {
   FaCity,
   FaPlus,
   FaMapMarkerAlt,
+  FaFileAlt,
 } from "react-icons/fa";
 import { GrAnalytics } from "react-icons/gr";
 import { BsCalendarDate } from "react-icons/bs";
@@ -29,7 +30,7 @@ import { GiFireworkRocket } from "react-icons/gi";
 import { BiErrorCircle } from "react-icons/bi";
 import { useRouter, usePathname } from "next/navigation";
 import { BASE_URL } from "@/utils/apiconstant";
-
+import { FaFileInvoice } from "react-icons/fa";
 //  MENU ITEMS WITH GROUPS
 const menuItems = [
   { label: "Dashboard", icon: <FaTachometerAlt />, url: "/dashboard" },
@@ -117,6 +118,11 @@ const menuItems = [
         label: "Decoration Actual Photo",
         icon: <FaCamera />,
         url: "/dashboard/decoration-actual-photo",
+      },
+      {
+        label: "Decoration Verified Photo",
+        icon: <FaCamera />,
+        url: "/dashboard/verified-unVerified-images",
       },
       {
         label: "Decoration-Order-Report",
@@ -248,7 +254,11 @@ const menuItems = [
       },
     ],
   },
-
+  {
+    label: "Invoice",
+    icon: <FaFileInvoice />,
+    url: "/dashboard/invoice",
+  },
   {
     label: "Food & Chef For Party",
     icon: <FaUtensils />,
@@ -270,7 +280,7 @@ const menuItems = [
       },
     ],
   },
-
+   { label: "Templates", icon: <FaFileAlt />, url: "/dashboard/templates" },
   { label: "Addons", icon: <FaPlus />, url: "/dashboard/addons" },
   { label: "Dish List", icon: <FaUtensils />, url: "/dashboard/dish-list" },
   { label: "Venue List", icon: <FaUtensils />, url: "/dashboard/venue-list" },
@@ -497,9 +507,8 @@ useEffect(() => {
         >
           {isLoggedIn && <Sidebar onLogout={handleLogout} />}
           <div
-            className={`main-content ${
-              pathname === "/dashboard-login" ? "loginPage" : ""
-            }`}
+            className={`main-content ${pathname === "/dashboard-login" ? "loginPage" : ""
+              }`}
           >
             {children}
           </div>
