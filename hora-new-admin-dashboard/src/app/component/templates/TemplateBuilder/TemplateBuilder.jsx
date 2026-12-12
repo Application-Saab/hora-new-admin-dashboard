@@ -52,13 +52,17 @@ const CATEGORIES = [
   "Other",
 ];
 
-// Dropdown options for Name case / Second name case / Address case / Month case
+// Dropdown options for Name case / Second name case / Address case / Month case / Time case
 const CASE_OPTIONS = [
   { value: "default", label: "Default (as typed)" },
   { value: "upper", label: "UPPER CASE" },
   { value: "lower", label: "lower case" },
   { value: "title", label: "Title Case" },
 ];
+
+// Time case -> CSS text-transform (renderer ko change nahi karna padta, ye cssCode mein jata hai)
+const TIME_TRANSFORM = { upper: "uppercase", lower: "lowercase", title: "capitalize" };
+const TIME_TRANSFORM_REVERSE = { uppercase: "upper", lowercase: "lower", capitalize: "title" };
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
@@ -293,6 +297,7 @@ const DEFAULT_TEXT = {
   strokeColor: "#ffffff",
   rotate: 0,
   curve: 0, // -100 se 100: + upar arch, - neeche smile, 0 = seedha (cssCode mein --curve)
+  align: "center", // center | left | right: text kis taraf se likhna shuru ho
 };
 
 const makeEls = () => ({
@@ -316,7 +321,12 @@ const makeEls = () => ({
     w: 120,
     h: 120,
     shape: "circle",
-    radius: "", // px, sirf rounded / square shape pe (blank = shape ka default)
+    radius: "", // px, sab corners ke liye (blank = shape ka default)
+    // har corner ka alag radius (blank = upar wala "radius" lega)
+    radiusTL: "",
+    radiusTR: "",
+    radiusBR: "",
+    radiusBL: "",
     borderColor: "#567AAE", // sirf photo ka border
     borderWidth: 0,
     opacity: 1,
@@ -353,6 +363,7 @@ const BLANK_TEXT = {
   strokeColor: "",
   rotate: "",
   curve: "",
+  align: "",
   top: "",
   left: "",
   size: "",
@@ -370,6 +381,10 @@ const BLANK_HERO = {
   h: "",
   shape: "",
   radius: "",
+  radiusTL: "",
+  radiusTR: "",
+  radiusBR: "",
+  radiusBL: "",
   borderColor: "",
   borderWidth: "",
   opacity: "",
@@ -392,6 +407,7 @@ const makeMeta = () => ({
   nameCase: "upper",
   addressCase: "title",
   monthCase: "upper",
+  timeCase: "default",
   nameLimit: "21",
   name2Limit: "21",
   addressLimit: "70",
@@ -411,6 +427,8 @@ const makeMeta = () => ({
   - text: no fixed height. `width` is only the MAX width in %.
   Blank fields stay blank (edit mode must show only what was really saved).
 */
+const CORNER_KEYS = ["radiusTL", "radiusTR", "radiusBR", "radiusBL"];
+
 const constrainEl = (key, el, W, H) => {
   const out = { ...el };
 
@@ -434,6 +452,9 @@ const constrainEl = (key, el, W, H) => {
     const maxTop = Math.max(minTop, H - (h + bh) / 2);
     if (!isBlank(el.top)) out.top = round1(clamp(numeric(el.top, 0), minTop, maxTop));
     if (!isBlank(el.radius)) out.radius = clamp(numeric(el.radius, 0), 0, Math.max(w, h));
+    CORNER_KEYS.forEach((k) => {
+      if (!isBlank(el[k])) out[k] = clamp(numeric(el[k], 0), 0, Math.max(w, h));
+    });
     return out;
   }
 
@@ -570,11 +591,14 @@ const buildTextShadow = (element) => {
 const sc = (n) => `(${n}px * var(--s, 1))`;
 
 // Auto-fit box: box hugs the text. `width` = MAX width (%) before wrapping.
-// Element is centered on the template (50%) and shifted by `left`.
-// Curved text: box ki width = max width (arc utni chaudi hoti hai).
+// Element `left` point par anchor hota hai (center / left edge / right edge, align ke hisaab se).
+// Curved text: box ki width = max width (arc utni chaudi hoti hai), hamesha center.
 const textCss = (className, element, withPos = false) => {
   const maxWidth = clamp(numeric(element.width, 80), 10, 100);
   const curve = getCurve(className, element);
+  // align: curve wale text mein hamesha center
+  const align = curve ? "center" : ["left", "right"].includes(element.align) ? element.align : "center";
+  const shiftX = align === "left" ? "0" : align === "right" ? "-100%" : "-50%";
   const rules = [
     // CURVE: sirf ye ek line badlo (-100 se 100). 0 = seedha.
     ...(curve ? [`--curve: ${curve};`] : []),
@@ -587,7 +611,7 @@ const textCss = (className, element, withPos = false) => {
     "margin: 0;",
     `padding: ${curve ? "0" : "0 calc(4px * var(--s, 1))"};`,
     "box-sizing: border-box;",
-    "text-align: center !important;",
+    `text-align: ${align} !important;`,
     // sirf wahi font jo user ne likha, koi extra fallback nahi
     ...(element.font ? [`font-family: '${element.font}';`] : []),
     `font-weight: ${numeric(element.weight, 400)};`,
@@ -602,11 +626,12 @@ const textCss = (className, element, withPos = false) => {
     rules.push(`top: calc(${sc(numeric(element.top, 0))}) !important;`);
     rules.push(`font-size: calc(${sc(numeric(element.size, 20))}) !important;`);
   }
+  if (element.textTransform) rules.push(`text-transform: ${element.textTransform};`);
   if (element.italic) rules.push("font-style: italic;");
   if (numeric(element.letterSpacing, 0)) rules.push(`letter-spacing: ${numeric(element.letterSpacing, 0)}em;`);
   const textShadow = buildTextShadow(element);
   if (textShadow) rules.push(`text-shadow: ${textShadow};`);
-  rules.push(`transform: translateX(-50%) rotate(${numeric(element.rotate, 0)}deg);`);
+  rules.push(`transform: translateX(${shiftX}) rotate(${numeric(element.rotate, 0)}deg);`);
   rules.push("transform-origin: center center;");
   const base = `.${className} {\n${rules.map((rule) => `  ${rule}`).join("\n")}\n}`;
   return curve ? `${base}\n${curveCss(className, element)}` : base;
@@ -621,7 +646,7 @@ const textCss = (className, element, withPos = false) => {
 */
 const SPLIT_CLASS = { day: "date-day", month: "date-month", year: "date-year" };
 
-const buildCss = (els, sep = "") => {
+const buildCss = (els, sep = "", timeCase = "default") => {
   const css = [
     `.invite-wrapper {
   position: relative;
@@ -644,15 +669,21 @@ const buildCss = (els, sep = "") => {
 
   if (els.hero.on) {
     const { hero } = els;
-    // circle = hamesha 50%. Warna radius field (px) agar bhara hai to wahi, nahi to shape ka default.
+    // circle = hamesha 50%.
+    // Warna: agar koi corner alag bhara hai to 4 values (TL TR BR BL), khali corner "radius" ki value leta hai.
+    // Warna "radius" (px), warna shape ka default.
+    const corners = [hero.radiusTL, hero.radiusTR, hero.radiusBR, hero.radiusBL];
+    const baseRadius = !isBlank(hero.radius) ? numeric(hero.radius, 0) : hero.shape === "rounded" ? 16 : 0;
     const radius =
       hero.shape === "circle"
         ? "50%"
-        : !isBlank(hero.radius)
-          ? `calc${sc(numeric(hero.radius, 0))}`
-          : hero.shape === "rounded"
-            ? "16px"
-            : "0";
+        : corners.some((v) => !isBlank(v))
+          ? corners.map((v) => `calc${sc(isBlank(v) ? baseRadius : numeric(v, 0))}`).join(" ") // TL TR BR BL
+          : !isBlank(hero.radius)
+            ? `calc${sc(numeric(hero.radius, 0))}`
+            : hero.shape === "rounded"
+              ? "16px"
+              : "0";
 
     // Centered with plain `left` math (no translateX), so nothing else that sets
     // `transform` on the photo box (drag / zoom) can push it off position.
@@ -730,7 +761,7 @@ const buildCss = (els, sep = "") => {
 }`);
   }
 
-  if (els.time.on) css.push(textCss("time", els.time));
+  if (els.time.on) css.push(textCss("time", { ...els.time, textTransform: TIME_TRANSFORM[timeCase] }));
   if (els.address.on) css.push(textCss("address", els.address));
 
   return css.join("\n");
@@ -1044,6 +1075,31 @@ const TextEditor = ({ elementKey, element, onChange, onReset }) => {
         {n("Shadow (px likho, 0 = off)", "shadowSize")}
       </div>
 
+      {elementKey !== "date" && (
+        <>
+          <div className="tb-editor-section-title">Text align</div>
+          <Field label="Text align (left = left se likhna shuru, right = right se, center = beech se)">
+            <select
+              className="tb-field-input"
+              value={element.align || "center"}
+              disabled={canCurve && numeric(element.curve, 0) !== 0}
+              onChange={(event) => onChange({ align: event.target.value })}
+            >
+              <option value="center">Center</option>
+              <option value="left">Left</option>
+              <option value="right">Right</option>
+            </select>
+          </Field>
+          {element.align && element.align !== "center" && !(canCurve && numeric(element.curve, 0) !== 0) && (
+            <div className="tb-message" style={{ margin: 0 }}>
+              {element.align === "left"
+                ? "Left align: upar wali left value text ki LEFT edge hai, text right ki taraf badhega."
+                : "Right align: upar wali left value text ki RIGHT edge hai, text left ki taraf badhega."}
+            </div>
+          )}
+        </>
+      )}
+
       <div className="tb-editor-section-title">Rotate &amp; Curve</div>
       {n(`${fields.rotate} (degrees)`, "rotate")}
       {canCurve && (
@@ -1051,7 +1107,7 @@ const TextEditor = ({ elementKey, element, onChange, onReset }) => {
       )}
       {canCurve && numeric(element.curve, 0) !== 0 && (
         <div className="tb-message" style={{ margin: 0 }}>
-          Save karne par cssCode mein ye line jayegi: <code>--curve: {getCurve(elementKey, element)};</code> Curve wala text wrap nahi hota, sabse lamba naam arc mein fit ho itni max width rakho.
+          Save karne par cssCode mein ye line jayegi: <code>--curve: {getCurve(elementKey, element)};</code> Curve wala text wrap nahi hota, sabse lamba naam arc mein fit ho itni max width rakho. Curve mein align kaam nahi karta (hamesha center).
         </div>
       )}
 
@@ -1102,8 +1158,29 @@ const PhotoEditor = ({ element, onChange, onReset }) => {
             }}
           />
         </Field>
-        {n(isCircle ? "Border radius (px) — circle mein kaam nahi karta" : "Border radius (px, blank = shape ka default)", "radius")}
+        <Field label={isCircle ? "Border radius (px) — circle mein kaam nahi karta" : "Border radius (sab corners, px)"}>
+          <NumberField
+            value={element.radius}
+            onChange={(value) =>
+              onChange({ radius: value, radiusTL: "", radiusTR: "", radiusBR: "", radiusBL: "" })
+            }
+          />
+        </Field>
       </div>
+
+      {!isCircle && (
+        <>
+          <div className="tb-editor-section-title">
+            Corners alag alag (pehle "sab corners" bharo, phir jo corner alag chahiye sirf wahi badlo)
+          </div>
+          <div style={styles.grid}>
+            {n("Top-left radius (px)", "radiusTL")}
+            {n("Top-right radius (px)", "radiusTR")}
+            {n("Bottom-left radius (px)", "radiusBL")}
+            {n("Bottom-right radius (px)", "radiusBR")}
+          </div>
+        </>
+      )}
 
       <div className="tb-editor-section-title">Photo border</div>
       <div style={styles.grid}>
@@ -1162,6 +1239,10 @@ const parseTextStyle = (block) => {
   });
 
   out.italic = /font-style:\s*italic/.test(block);
+
+  // text-align: left / right / center
+  const ta = getProp(block, "text-align");
+  if (["left", "right", "center"].includes(ta)) out.align = ta;
 
   const shadowValue = getProp(block, "text-shadow");
   // new format: 0 calc(Ypx * var(--s, 1)) calc(Bpx * var(--s, 1)) rgba(0,0,0,.35)
@@ -1318,8 +1399,18 @@ const configsToBuilderState = (template) => {
   };
   const radius = getProp(heroBlock, "border-radius");
   heroPatch.shape = !radius ? "" : radius.includes("50%") ? "circle" : radius !== "0" ? "rounded" : "square";
-  const radiusPx = radius.match(/(-?[\d.]+)px/);
-  if (radiusPx && !radius.includes("50%")) heroPatch.radius = Number(radiusPx[1]);
+  // radius: 1 value = sab corners, 4 values = TL TR BR BL
+  const radiusVals = [...radius.matchAll(/calc\((-?[\d.]+)px \* var\(--s, 1\)\)/g)].map((m) => Number(m[1]));
+  if (!radius.includes("50%")) {
+    if (radiusVals.length === 4) {
+      [heroPatch.radiusTL, heroPatch.radiusTR, heroPatch.radiusBR, heroPatch.radiusBL] = radiusVals;
+    } else if (radiusVals.length === 1) {
+      heroPatch.radius = radiusVals[0];
+    } else {
+      const px = radius.match(/(-?[\d.]+)px/);
+      if (px) heroPatch.radius = Number(px[1]);
+    }
+  }
   // photo ka border color cssCode se aata hai (configs.borderColor ab sirf edit border ka hai)
   const border = getProp(heroBlock, "border").match(/([\d.]+)px\s+solid\s+(\S+)/);
   if (border) {
@@ -1344,6 +1435,8 @@ const configsToBuilderState = (template) => {
     name2Case: str(cfg.name2Case),
     addressCase: str(cfg.addressCase),
     monthCase: str(cfg.monthCase),
+    // time case cssCode ke `.time { text-transform: ... }` se padha jata hai
+    timeCase: TIME_TRANSFORM_REVERSE[getProp(getRuleBlock(css, "\\.time"), "text-transform")] || "default",
     nameLimit: str(cfg.charLimits?.name),
     name2Limit: str(cfg.charLimits?.name2),
     addressLimit: str(cfg.charLimits?.address),
@@ -1528,7 +1621,10 @@ export default function TemplateBuilder() {
   );
 
   const fontUrls = useMemo(() => FONT_URLS(safeElements), [safeElements]);
-  const cssCode = useMemo(() => buildCss(safeElements, dateSep), [safeElements, dateSep]);
+  const cssCode = useMemo(
+    () => buildCss(safeElements, dateSep, meta.timeCase),
+    [safeElements, dateSep, meta.timeCase]
+  );
   const jsCode = useMemo(() => buildJs(safeElements, dateSep, W), [safeElements, dateSep, W]);
   // --s is set on the preview container, so no manual scaling is needed here
   const previewCss = useMemo(() => scopeCss(cssCode, ".tb-preview"), [cssCode]);
@@ -2169,6 +2265,7 @@ export default function TemplateBuilder() {
                 ["name2Case", "Second name case"],
                 ["addressCase", "Address case"],
                 ["monthCase", "Month case"],
+                ["timeCase", "Time case"],
               ].map(([key, label]) => (
                 <Field key={key} label={label}>
                   <select
