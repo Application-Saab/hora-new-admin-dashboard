@@ -1529,6 +1529,8 @@ const configsToBuilderState = (template) => {
 ------------------------------------------------------------------- */
 export default function TemplateBuilder() {
   const [meta, setMeta] = useState(makeMeta);
+  // "image" ya "video": ek template mein dono background saath nahi ho sakte
+  const [templateType, setTemplateType] = useState("image");
 
   const [size, setSize] = useState(DEFAULT_SIZE);
   const [elements, setElements] = useState(makeEls);
@@ -1648,6 +1650,15 @@ export default function TemplateBuilder() {
         setBackgroundVideoUrl(state.videoCandidates[0] || "");
         setVideoCandidates(state.videoCandidates.slice(1));
         setSelected("name");
+
+        // purane template mein dono hon to video maana jayega (website bhi video hi dikhati hai)
+        const hasVideo = Boolean(state.bgVideoName || state.videoCandidates.length);
+        setTemplateType(hasVideo ? "video" : "image");
+        if (hasVideo) {
+          setExistingBgName("");
+          setBackgroundUrl("");
+          setBgCandidates([]);
+        }
       } catch (error) {
         console.error("[edit] load failed:", error);
         if (active) setLoadError(`Template load nahi hua: ${error.message}`);
@@ -1859,6 +1870,23 @@ export default function TemplateBuilder() {
     setPreviewVideoFile(null);
     setPreviewVideoUrl("");
     setPreviewVideoKey((key) => key + 1);
+  };
+
+  // Type badalne par dusre type ki saari files hata do
+  const changeTemplateType = (type) => {
+    if (type === templateType) return;
+    setTemplateType(type);
+    setMessage("");
+    setLoadError("");
+    setBackgroundFile(null);
+    setBackgroundUrl("");
+    setBgCandidates([]);
+    setExistingBgName("");
+    setPreviewFile(null);
+    setPreviewUrl("");
+    setFileKey((key) => key + 1);
+    removeBackgroundVideo();
+    removePreviewVideo();
   };
 
   const previewHtml = useMemo(() => {
@@ -2179,6 +2207,7 @@ export default function TemplateBuilder() {
   // Clear every input / selection back to defaults (used after a successful save)
   const resetAll = useCallback(() => {
     setMeta(makeMeta());
+    setTemplateType("image");
     setSize(DEFAULT_SIZE);
     setElements(makeEls());
     setSelected("name");
@@ -2205,8 +2234,12 @@ export default function TemplateBuilder() {
       setMessage("Category zaroori hai.");
       return;
     }
-    if (!backgroundFile && !backgroundVideoFile && !editId) {
-      setMessage("Background image ya MP4 video upload karo.");
+    if (templateType === "image" && !backgroundUrl) {
+      setMessage("Background image upload karo.");
+      return;
+    }
+    if (templateType === "video" && !backgroundVideoUrl) {
+      setMessage("Background MP4 video upload karo.");
       return;
     }
 
@@ -2305,31 +2338,59 @@ export default function TemplateBuilder() {
           <section className="tb-panel" style={styles.panel}>
             <b>1. Template files and details</b>
             <div className="tb-form-stack">
-              <Field label={editId ? "Background image (naya choose na karo to purani hi rahegi)" : "Background image (SVG / PNG / JPG)"}>
-                <input key={`bg-${fileKey}`} className="tb-field-input" type="file" accept="image/*" onChange={handleBackground} />
-              </Field>
-              <Field label={editId ? "Background video MP4 (optional - naya choose na karo to purani hi rahegi)" : "Background video MP4 (optional)"}>
-                <input key={`video-${videoKey}`} className="tb-field-input" type="file" accept="video/mp4,.mp4" onChange={handleBackgroundVideo} />
-              </Field>
-              {backgroundVideoUrl && (
-                <div>
-                  <button type="button" className="tb-action-button" style={styles.button} onClick={removeBackgroundVideo}>
-                    Remove video
-                  </button>
+              <div>
+                <span style={styles.label}>Template type</span>
+                <div style={{ display: "flex", gap: 18 }}>
+                  {[
+                    ["image", "Image template"],
+                    ["video", "Video template"],
+                  ].map(([value, label]) => (
+                    <label key={value} className="tb-check-label">
+                      <input
+                        type="radio"
+                        name="templateType"
+                        checked={templateType === value}
+                        disabled={saving || loadingTemplate}
+                        onChange={() => changeTemplateType(value)}
+                      />
+                      {label}
+                    </label>
+                  ))}
                 </div>
-              )}
-              <Field label="Preview image (optional)">
-                <input key={`preview-${fileKey}`} className="tb-field-input" type="file" accept="image/*" onChange={handlePreviewFile} />
-              </Field>
-              <Field label={editId ? "Preview video MP4 (optional - naya choose na karo to purani hi rahegi)" : "Preview video MP4 (optional)"}>
-                <input key={`preview-video-${previewVideoKey}`} className="tb-field-input" type="file" accept="video/mp4,.mp4" onChange={handlePreviewVideo} />
-              </Field>
-              {previewVideoFile && (
-                <div>
-                  <button type="button" className="tb-action-button" style={styles.button} onClick={removePreviewVideo}>
-                    Remove preview video
-                  </button>
-                </div>
+              </div>
+
+              {templateType === "image" ? (
+                <>
+                  <Field label={editId ? "Background image (naya choose na karo to purani hi rahegi)" : "Background image (SVG / PNG / JPG)"}>
+                    <input key={`bg-${fileKey}`} className="tb-field-input" type="file" accept="image/*" onChange={handleBackground} />
+                  </Field>
+                  <Field label="Preview image (optional)">
+                    <input key={`preview-${fileKey}`} className="tb-field-input" type="file" accept="image/*" onChange={handlePreviewFile} />
+                  </Field>
+                </>
+              ) : (
+                <>
+                  <Field label={editId ? "Background video MP4 (naya choose na karo to purani hi rahegi)" : "Background video MP4"}>
+                    <input key={`video-${videoKey}`} className="tb-field-input" type="file" accept="video/mp4,.mp4" onChange={handleBackgroundVideo} />
+                  </Field>
+                  {backgroundVideoUrl && (
+                    <div>
+                      <button type="button" className="tb-action-button" style={styles.button} onClick={removeBackgroundVideo}>
+                        Remove video
+                      </button>
+                    </div>
+                  )}
+                  <Field label={editId ? "Preview video MP4 (optional - naya choose na karo to purani hi rahegi)" : "Preview video MP4 (optional)"}>
+                    <input key={`preview-video-${previewVideoKey}`} className="tb-field-input" type="file" accept="video/mp4,.mp4" onChange={handlePreviewVideo} />
+                  </Field>
+                  {previewVideoFile && (
+                    <div>
+                      <button type="button" className="tb-action-button" style={styles.button} onClick={removePreviewVideo}>
+                        Remove preview video
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
               <div className="tb-grid" style={styles.grid}>
                 <Field label="Category">
