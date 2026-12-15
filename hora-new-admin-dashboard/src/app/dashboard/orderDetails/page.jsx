@@ -388,6 +388,7 @@ const [order, setOrder] = useState(null);
       });
 
       if (response.data.status === 200) {
+        alert("Review saved successfully!");
         setShowReviewModal(false);
         setReviewValue("");
         setSelectedReasons([]);
@@ -1548,7 +1549,7 @@ useEffect(() => {
                         className="review-action-btn"
                         onClick={() => openReviewPopup(order)}
                       >
-                        {order.reviewStatus === "positive" || order.reviewStatus === "negative"
+                        {order.reviewStatus === "positive" || order.reviewStatus === "negative" || order?.reviewReasons?.length > 0
                           ? "Edit Review"
                           : "Review"}
                       </button>
@@ -2711,7 +2712,7 @@ useEffect(() => {
         onClose={() => setShowReviewModal(false)}
         heading="Submit Review"
         buttonText="Save"
-        disabled={!reviewValue}
+        // disabled={!reviewValue}
         mainButtonAction={saveCombinedReview}
         popupBody={
           <div style={{ textAlign: "left" }}>
