@@ -71,6 +71,39 @@ const getToken = () => {
   return window.localStorage.getItem(TOKEN_KEY) || "";
 };
 
+const MAX_VIDEO_MB = 50;
+
+// First frame of a video (blob / same-origin url) as a JPEG blob. Used as the preview image
+// when the user uploaded only a video. Gives null if the frame cannot be read.
+const captureVideoFrame = (url) =>
+  new Promise((resolve) => {
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    const finish = (blob) => {
+      video.removeAttribute("src");
+      video.load();
+      resolve(blob);
+    };
+    video.onloadeddata = () => {
+      video.currentTime = Math.min(0.1, (video.duration || 0.2) / 2);
+    };
+    video.onseeked = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext("2d").drawImage(video, 0, 0);
+        canvas.toBlob((blob) => finish(blob), "image/jpeg", 0.85);
+      } catch {
+        finish(null);
+      }
+    };
+    video.onerror = () => finish(null);
+    video.src = url;
+  });
+
 /* ------------------------------------------------------------------
    Date formats
 ------------------------------------------------------------------- */
@@ -1327,6 +1360,31 @@ const buildBackgroundCandidates = (template, bgImageName) => {
   return [...new Set(list)];
 };
 
+// All places the background VIDEO might live (same idea as the image). The <video> tries the next on error.
+const buildVideoCandidates = (template, videoName) => {
+  const direct = [template.backgroundVideoUrl, template.bgVideoUrl, template.videoUrl].filter(
+    (value) => typeof value === "string" && value
+  );
+  if (!videoName) return [...new Set(direct)];
+
+  const list = [
+    `${TEMPLATE_ASSESTS_URL_BASE}/${videoName}`,
+    `${IMAGE_BASE_URL}/templates/${videoName}`,
+    ...direct,
+  ];
+  if (typeof template.webpUrl === "string" && /^https?:\/\//.test(template.webpUrl)) {
+    try {
+      const { origin } = new URL(template.webpUrl);
+      const dir = template.webpUrl.slice(0, template.webpUrl.lastIndexOf("/"));
+      list.push(`${origin}/templates/${videoName}`, `${dir}/${videoName}`, `${origin}/${videoName}`);
+    } catch {
+      /* ignore bad url */
+    }
+  }
+  list.push(`${BASE_URL}/uploads/templates/${videoName}`, `${BASE_URL}/templates/${videoName}`);
+  return [...new Set(list)];
+};
+
 const configsToBuilderState = (template) => {
   const cfg = template?.configs || {};
   const info = cfg.templateinfo || {};
@@ -1449,6 +1507,7 @@ const configsToBuilderState = (template) => {
   };
 
   const bgImageName = cfg.bgImageName || template.bgImageName || "";
+  const bgVideoName = cfg.bgVideoName || template.bgVideoName || "";
 
   return {
     meta,
@@ -1460,6 +1519,8 @@ const configsToBuilderState = (template) => {
         (value) => typeof value === "string" && value
       ) || "",
     backgroundCandidates: buildBackgroundCandidates(template, bgImageName),
+    bgVideoName,
+    videoCandidates: buildVideoCandidates(template, bgVideoName),
   };
 };
 
@@ -1468,6 +1529,8 @@ const configsToBuilderState = (template) => {
 ------------------------------------------------------------------- */
 export default function TemplateBuilder() {
   const [meta, setMeta] = useState(makeMeta);
+  // "image" ya "video": ek template mein dono background saath nahi ho sakte
+  const [templateType, setTemplateType] = useState("image");
 
   const [size, setSize] = useState(DEFAULT_SIZE);
   const [elements, setElements] = useState(makeEls);
@@ -1486,12 +1549,21 @@ export default function TemplateBuilder() {
   const [loadError, setLoadError] = useState("");
   const [existingBgName, setExistingBgName] = useState("");
   const [bgCandidates, setBgCandidates] = useState([]); // fallback bg URLs (edit mode)
+  const [backgroundVideoFile, setBackgroundVideoFile] = useState(null);
+  const [backgroundVideoUrl, setBackgroundVideoUrl] = useState(""); // blob url (new) or saved url (edit)
+  const [existingVideoName, setExistingVideoName] = useState("");
+  const [videoCandidates, setVideoCandidates] = useState([]); // fallback video URLs (edit mode)
+  const [videoKey, setVideoKey] = useState(0); // changing this clears the video file input
+  const [previewVideoFile, setPreviewVideoFile] = useState(null);
+  const [previewVideoUrl, setPreviewVideoUrl] = useState(""); // reference video shown above the live preview
+  const [previewVideoKey, setPreviewVideoKey] = useState(0); // changing this clears the preview video input
 
   const router = useRouter();
   const pathname = usePathname() || "";
   const listRoute = pathname.replace(/\/+$/, "").replace(/\/template-builder$/, "") || "/";
 
   const bgTriedRef = useRef([]); // bg URLs that already failed
+  const videoTriedRef = useRef([]); // video URLs that already failed
   const stageRef = useRef(null);
   const asideRef = useRef(null);
   const dragRef = useRef(null);
@@ -1525,6 +1597,18 @@ export default function TemplateBuilder() {
     },
     [previewUrl]
   );
+  useEffect(
+    () => () => {
+      if (backgroundVideoUrl.startsWith("blob:")) URL.revokeObjectURL(backgroundVideoUrl);
+    },
+    [backgroundVideoUrl]
+  );
+  useEffect(
+    () => () => {
+      if (previewVideoUrl.startsWith("blob:")) URL.revokeObjectURL(previewVideoUrl);
+    },
+    [previewVideoUrl]
+  );
   useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
   // Edit mode: /template-builder?edit=<templateId> loads that template into the builder
@@ -1554,11 +1638,27 @@ export default function TemplateBuilder() {
         setSize(state.size);
         setElements(state.elements);
         setExistingBgName(state.bgImageName);
-        setPreviewUrl(state.previewImageUrl);
+        // the saved preview can be an image or an MP4 (both are stored in the same place)
+        const savedIsVideo = /\.mp4(\?|#|$)/i.test(state.previewImageUrl);
+        setPreviewUrl(savedIsVideo ? "" : state.previewImageUrl);
+        setPreviewVideoUrl(savedIsVideo ? state.previewImageUrl : "");
         bgTriedRef.current = [];
         setBackgroundUrl(state.backgroundCandidates[0] || "");
         setBgCandidates(state.backgroundCandidates.slice(1));
+        setExistingVideoName(state.bgVideoName);
+        videoTriedRef.current = [];
+        setBackgroundVideoUrl(state.videoCandidates[0] || "");
+        setVideoCandidates(state.videoCandidates.slice(1));
         setSelected("name");
+
+        // purane template mein dono hon to video maana jayega (website bhi video hi dikhati hai)
+        const hasVideo = Boolean(state.bgVideoName || state.videoCandidates.length);
+        setTemplateType(hasVideo ? "video" : "image");
+        if (hasVideo) {
+          setExistingBgName("");
+          setBackgroundUrl("");
+          setBgCandidates([]);
+        }
       } catch (error) {
         console.error("[edit] load failed:", error);
         if (active) setLoadError(`Template load nahi hua: ${error.message}`);
@@ -1707,6 +1807,86 @@ export default function TemplateBuilder() {
     const file = event.target.files?.[0] || null;
     setPreviewFile(file);
     if (file) setPreviewUrl(URL.createObjectURL(file));
+  };
+
+  const handleBackgroundVideo = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (file.type !== "video/mp4" && !/\.mp4$/i.test(file.name)) {
+      setMessage("Sirf MP4 video chalegi.");
+      setVideoKey((key) => key + 1);
+      return;
+    }
+    if (file.size > MAX_VIDEO_MB * 1024 * 1024) {
+      setMessage(`Video ${MAX_VIDEO_MB}MB se chhoti honi chahiye.`);
+      setVideoKey((key) => key + 1);
+      return;
+    }
+
+    setMessage("");
+    setLoadError("");
+    setBackgroundVideoFile(file);
+    setVideoCandidates([]);
+    const objectUrl = URL.createObjectURL(file);
+    setBackgroundVideoUrl(objectUrl);
+
+    // Template size follows the real video size
+    const probe = document.createElement("video");
+    probe.preload = "metadata";
+    probe.onloadedmetadata = () => {
+      if (probe.videoWidth && probe.videoHeight) {
+        setSize({ w: probe.videoWidth, h: probe.videoHeight });
+      }
+    };
+    probe.src = objectUrl;
+  };
+
+  const removeBackgroundVideo = () => {
+    setBackgroundVideoFile(null);
+    setBackgroundVideoUrl("");
+    setVideoCandidates([]);
+    setExistingVideoName("");
+    setVideoKey((key) => key + 1);
+  };
+
+  const handlePreviewVideo = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const isMp4 = file.type === "video/mp4" || /\.mp4$/i.test(file.name);
+    if (!isMp4 || file.size > MAX_VIDEO_MB * 1024 * 1024) {
+      setMessage(isMp4 ? `Video ${MAX_VIDEO_MB}MB se chhoti honi chahiye.` : "Sirf MP4 video chalegi.");
+      setPreviewVideoKey((key) => key + 1);
+      return;
+    }
+
+    setMessage("");
+    setPreviewVideoFile(file);
+    setPreviewVideoUrl(URL.createObjectURL(file));
+  };
+
+  const removePreviewVideo = () => {
+    setPreviewVideoFile(null);
+    setPreviewVideoUrl("");
+    setPreviewVideoKey((key) => key + 1);
+  };
+
+  // Type badalne par dusre type ki saari files hata do
+  const changeTemplateType = (type) => {
+    if (type === templateType) return;
+    setTemplateType(type);
+    setMessage("");
+    setLoadError("");
+    setBackgroundFile(null);
+    setBackgroundUrl("");
+    setBgCandidates([]);
+    setExistingBgName("");
+    setPreviewFile(null);
+    setPreviewUrl("");
+    setFileKey((key) => key + 1);
+    removeBackgroundVideo();
+    removePreviewVideo();
   };
 
   const previewHtml = useMemo(() => {
@@ -1985,6 +2165,8 @@ export default function TemplateBuilder() {
       cssCode,
       jsCode,
       bgImageName: backgroundFile?.name || existingBgName || "",
+      // MP4 background. Empty string = no video (also clears an old one in edit mode)
+      bgVideoName: backgroundVideoFile?.name || existingVideoName || "",
       charLimits: {
         name: lim(meta.nameLimit, 21),
         name2: lim(meta.name2Limit, 21),
@@ -2020,11 +2202,12 @@ export default function TemplateBuilder() {
       // sent when the box is unchecked, otherwise the old "true" would stay forever.
       ...(meta.isBgRemove ? { isBgRemove: "true" } : editId ? { isBgRemove: "" } : {}),
     };
-  }, [fontUrls, cssCode, jsCode, backgroundFile, existingBgName, editId, meta, W, H, safeElements, elements]);
+  }, [fontUrls, cssCode, jsCode, backgroundFile, existingBgName, backgroundVideoFile, existingVideoName, editId, meta, W, H, safeElements, elements]);
 
   // Clear every input / selection back to defaults (used after a successful save)
   const resetAll = useCallback(() => {
     setMeta(makeMeta());
+    setTemplateType("image");
     setSize(DEFAULT_SIZE);
     setElements(makeEls());
     setSelected("name");
@@ -2034,8 +2217,16 @@ export default function TemplateBuilder() {
     setBackgroundUrl("");
     setBgCandidates([]);
     setExistingBgName("");
+    setBackgroundVideoFile(null);
+    setBackgroundVideoUrl("");
+    setVideoCandidates([]);
+    setExistingVideoName("");
     setBoxes({});
+    setPreviewVideoFile(null);
+    setPreviewVideoUrl("");
+    setPreviewVideoKey((key) => key + 1);
     setFileKey((key) => key + 1);
+    setVideoKey((key) => key + 1);
   }, []);
 
   const handleSave = async () => {
@@ -2043,8 +2234,12 @@ export default function TemplateBuilder() {
       setMessage("Category zaroori hai.");
       return;
     }
-    if (!backgroundFile && !editId) {
+    if (templateType === "image" && !backgroundUrl) {
       setMessage("Background image upload karo.");
+      return;
+    }
+    if (templateType === "video" && !backgroundVideoUrl) {
+      setMessage("Background MP4 video upload karo.");
       return;
     }
 
@@ -2059,7 +2254,16 @@ export default function TemplateBuilder() {
       Object.entries(configs).forEach(([key, value]) => appendNestedFormData(formData, key, value));
 
       // In edit mode both images are optional: not sent = old ones stay.
-      const imageToPreview = previewFile || backgroundFile;
+      // Preview video is saved in the same place as the preview image (`previewImage` field)
+      let imageToPreview = previewVideoFile || previewFile;
+      // edit mode: nothing new chosen and a preview video is already saved -> keep it
+      const keepSavedVideo = editId && previewVideoUrl && !previewVideoUrl.startsWith("blob:");
+      if (!imageToPreview && !keepSavedVideo) imageToPreview = backgroundFile;
+      // only a background video was uploaded: use its first frame as the preview image
+      if (!imageToPreview && !keepSavedVideo && backgroundVideoFile) {
+        const frame = await captureVideoFrame(backgroundVideoUrl);
+        if (frame) imageToPreview = new File([frame], "preview.jpg", { type: "image/jpeg" });
+      }
       if (imageToPreview) {
         const safeName =
           meta.templateName.trim().replace(/[^\w-]/g, "") ||
@@ -2068,6 +2272,7 @@ export default function TemplateBuilder() {
         formData.append("previewImage", imageToPreview, `${safeName}${extension}`);
       }
       if (backgroundFile) formData.append("bgImage", backgroundFile, backgroundFile.name);
+      if (backgroundVideoFile) formData.append("bgVideo", backgroundVideoFile, backgroundVideoFile.name);
 
       const response = await fetch(editId ? `${UPDATE_URL}/${editId}` : UPLOAD_URL, {
         method: editId ? "PUT" : "POST",
@@ -2133,12 +2338,60 @@ export default function TemplateBuilder() {
           <section className="tb-panel" style={styles.panel}>
             <b>1. Template files and details</b>
             <div className="tb-form-stack">
-              <Field label={editId ? "Background image (naya choose na karo to purani hi rahegi)" : "Background image (SVG / PNG / JPG)"}>
-                <input key={`bg-${fileKey}`} className="tb-field-input" type="file" accept="image/*" onChange={handleBackground} />
-              </Field>
-              <Field label="Preview image (optional)">
-                <input key={`preview-${fileKey}`} className="tb-field-input" type="file" accept="image/*" onChange={handlePreviewFile} />
-              </Field>
+              <div>
+                <span style={styles.label}>Template type</span>
+                <div style={{ display: "flex", gap: 18 }}>
+                  {[
+                    ["image", "Image template"],
+                    ["video", "Video template"],
+                  ].map(([value, label]) => (
+                    <label key={value} className="tb-check-label">
+                      <input
+                        type="radio"
+                        name="templateType"
+                        checked={templateType === value}
+                        disabled={saving || loadingTemplate}
+                        onChange={() => changeTemplateType(value)}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {templateType === "image" ? (
+                <>
+                  <Field label={editId ? "Background image (naya choose na karo to purani hi rahegi)" : "Background image (SVG / PNG / JPG)"}>
+                    <input key={`bg-${fileKey}`} className="tb-field-input" type="file" accept="image/*" onChange={handleBackground} />
+                  </Field>
+                  <Field label="Preview image (optional)">
+                    <input key={`preview-${fileKey}`} className="tb-field-input" type="file" accept="image/*" onChange={handlePreviewFile} />
+                  </Field>
+                </>
+              ) : (
+                <>
+                  <Field label={editId ? "Background video MP4 (naya choose na karo to purani hi rahegi)" : "Background video MP4"}>
+                    <input key={`video-${videoKey}`} className="tb-field-input" type="file" accept="video/mp4,.mp4" onChange={handleBackgroundVideo} />
+                  </Field>
+                  {backgroundVideoUrl && (
+                    <div>
+                      <button type="button" className="tb-action-button" style={styles.button} onClick={removeBackgroundVideo}>
+                        Remove video
+                      </button>
+                    </div>
+                  )}
+                  <Field label={editId ? "Preview video MP4 (optional - naya choose na karo to purani hi rahegi)" : "Preview video MP4 (optional)"}>
+                    <input key={`preview-video-${previewVideoKey}`} className="tb-field-input" type="file" accept="video/mp4,.mp4" onChange={handlePreviewVideo} />
+                  </Field>
+                  {previewVideoFile && (
+                    <div>
+                      <button type="button" className="tb-action-button" style={styles.button} onClick={removePreviewVideo}>
+                        Remove preview video
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
               <div className="tb-grid" style={styles.grid}>
                 <Field label="Category">
                   <select
@@ -2357,6 +2610,35 @@ export default function TemplateBuilder() {
             </div>
           )}
 
+          {previewVideoUrl && (
+            <div style={{ marginBottom: 14 }}>
+              <div className="tb-preview-help" style={{ marginBottom: 6 }}>
+                Reference preview video — isko dekh ke neeche live preview mein elements set karo
+              </div>
+              <video
+                key={previewVideoUrl}
+                src={previewVideoUrl}
+                controls
+                autoPlay
+                loop
+                muted
+                playsInline
+                onError={() => {
+                  if (!previewVideoUrl.startsWith("blob:")) setLoadError(`Preview video load nahi hui: ${previewVideoUrl}`);
+                }}
+                style={{
+                  display: "block",
+                  width: previewWidth,
+                  maxWidth: "100%",
+                  height: "auto",
+                  borderRadius: 5,
+                  border: "1px solid #e6e8f0",
+                  background: "#e4e7ec",
+                }}
+              />
+            </div>
+          )}
+
           <div className="tb-preview-help">
             Live preview — element ko drag karke move karo. Border text ke size ke hisaab se apne aap chhota/bada hota hai. Side handles se sirf max width set hoti hai (isse lamba text wrap hoga, curve wale text mein arc chauda hoga).
           </div>
@@ -2392,6 +2674,35 @@ export default function TemplateBuilder() {
                     setBgCandidates(bgCandidates.slice(1));
                   } else {
                     setLoadError(`Background image load nahi hui. Try kiye gaye URL: ${bgTriedRef.current.join("  |  ")}`);
+                  }
+                }}
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "fill",
+                  pointerEvents: "none",
+                }}
+              />
+            )}
+
+            {backgroundVideoUrl && (
+              <video
+                key={backgroundVideoUrl}
+                src={backgroundVideoUrl}
+                autoPlay
+                loop
+                muted
+                playsInline
+                onError={() => {
+                  if (backgroundVideoUrl.startsWith("blob:")) return;
+                  videoTriedRef.current.push(backgroundVideoUrl);
+                  if (videoCandidates.length) {
+                    setBackgroundVideoUrl(videoCandidates[0]);
+                    setVideoCandidates(videoCandidates.slice(1));
+                  } else {
+                    setLoadError(`Background video load nahi hui. Try kiye gaye URL: ${videoTriedRef.current.join("  |  ")}`);
                   }
                 }}
                 style={{
@@ -2499,6 +2810,9 @@ export default function TemplateBuilder() {
           </div>
           <div className="tb-preview-size" style={{ wordBreak: "break-all" }}>
             Background: {backgroundUrl || "none"}
+          </div>
+          <div className="tb-preview-size" style={{ wordBreak: "break-all" }}>
+            Video: {backgroundVideoUrl || "none"}
           </div>
         </aside>
       </div>
