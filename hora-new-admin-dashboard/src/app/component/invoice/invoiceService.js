@@ -9,15 +9,17 @@ async function parse(res, fallback) {
   return json.data;
 }
 
-// { invoice, image } for one order
-export async function fetchInvoice(orderId, signal) {
-  const res = await fetch(`${API}/invoices/order/${orderId}`, { signal, cache: 'no-store' });
+// 'proforma' (default) | 'invoice'
+const typeQs = type => `?type=${type === 'invoice' ? 'invoice' : 'proforma'}`;
+
+// { invoice, image } for one order + document type
+export async function fetchInvoice(orderId, signal, type = 'proforma') {
+  const res = await fetch(`${API}/invoices/order/${orderId}${typeQs(type)}`, { signal, cache: 'no-store' });
   return parse(res, 'Could not load the invoice.');
 }
 
 // All saved invoices (search by customer name, order id or invoice no)
 export async function listInvoices(searchOrSignal = '', signal) {
-  // Support both old and new function calls
   const abortSignal =
     searchOrSignal instanceof AbortSignal
       ? searchOrSignal
@@ -31,6 +33,7 @@ export async function listInvoices(searchOrSignal = '', signal) {
 
   return parse(res, 'Could not load invoices.');
 }
+
 // Create the invoice record (no image yet). The image is attached later by saveInvoiceImage.
 export async function createInvoice(orderId) {
   const res = await fetch(`${API}/invoices/order/${orderId}/image`, {
@@ -41,12 +44,12 @@ export async function createInvoice(orderId) {
   return parse(res, 'Could not create the invoice.');
 }
 
-// Upload the captured PNG. Server stores it as uploads/invoice-images/invoice-<orderId>.png
-export async function saveInvoiceImage(orderId, blob) {
+// Upload the captured PNG for the given type.
+export async function saveInvoiceImage(orderId, blob, type = 'proforma') {
   const form = new FormData();
-  form.append('file', blob, `invoice-${orderId}.png`);
+  form.append('file', blob, `${type}-${orderId}.png`);
   // do NOT set Content-Type: the browser adds the multipart boundary itself
-  const res = await fetch(`${API}/invoices/order/${orderId}/image`, { method: 'PUT', body: form });
+  const res = await fetch(`${API}/invoices/order/${orderId}/image${typeQs(type)}`, { method: 'PUT', body: form });
   return parse(res, 'Could not save the image.');
 }
 
