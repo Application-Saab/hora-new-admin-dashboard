@@ -17,24 +17,51 @@ import './invoice-detail.css';
 
 const arrowSrc = ArrowIcon?.src ?? ArrowIcon;
 const isAbort = e => e?.name === 'AbortError';
+const stripQ = s => String(s || '').split('?')[0];
 
 export default function InvoiceDetail({ orderId }) {
   const sheetRef = useRef(null);
   const autoSaved = useRef(false);
-  const [data, setData] = useState(null);              // { invoice, image }
-  const [regenerate, setRegenerate] = useState(false); // true = show live sheet instead of saved image
+  const proformaImg = useRef('');                       // proforma image ka path
+  const [docType, setDocType] = useState('proforma');    // 'proforma' | 'invoice'
+  const [hasProforma, setHasProforma] = useState(false);
+  const [hasInvoice, setHasInvoice] = useState(false);
+  const [data, setData] = useState(null);                // { invoice, image }
+  const [regenerate, setRegenerate] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(true);
 
-  const showSaved = Boolean(data?.image) && !regenerate;
+  const isInvoice = docType === 'invoice';
+  const docLabel = isInvoice ? 'Invoice' : 'Proforma invoice';
+  const filePrefix = isInvoice ? 'invoice' : 'proforma';
+
+  // Safety: agar backend invoice ke liye bhi proforma ki hi image bhej raha hai,
+  // to wo image invoice view mein kabhi na dikhe.
+  const mismatch = isInvoice && Boolean(data?.image) && Boolean(proformaImg.current)
+    && stripQ(data.image) === proformaImg.current;
+  const image = mismatch ? null : data?.image;
+
+  const showSaved = Boolean(image) && !regenerate;
   const showSheet = Boolean(data?.invoice) && !showSaved;
 
   const load = useCallback(async signal => {
     setBusy(true);
     setError('');
     try {
-      setData(await fetchInvoice(orderId, signal));
+      const res = await fetchInvoice(orderId, signal, docType);
+      setData(res);
+      if (docType === 'proforma' && res?.image) {
+        proformaImg.current = stripQ(res.image);
+        setHasProforma(true);
+        // sirf check: is order ka invoice pehle se bana hai ya nahi
+        fetchInvoice(orderId, signal, 'invoice')
+          .then(r => setHasInvoice(Boolean(r?.image) && stripQ(r.image) !== proformaImg.current))
+          .catch(() => {});
+      }
+      if (docType === 'invoice' && res?.image && stripQ(res.image) !== proformaImg.current) {
+        setHasInvoice(true);
+      }
       setRegenerate(false);
       setBusy(false);
     } catch (e) {
@@ -43,13 +70,21 @@ export default function InvoiceDetail({ orderId }) {
       setData(null);
       setBusy(false);
     }
-  }, [orderId]);
+  }, [orderId, docType]);
 
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal);
     return () => controller.abort();
   }, [load]);
+
+  const switchType = type => {
+    if (type === docType) return;
+    autoSaved.current = false;
+    setNotice('');
+    setData(null);
+    setDocType(type);
+  };
 
   const run = async (task, fallback) => {
     setBusy(true);
@@ -65,24 +100,25 @@ export default function InvoiceDetail({ orderId }) {
   };
 
   const fetchSavedBlob = async () => {
-    const res = await fetch(imageUrl(data.image), { cache: 'no-store' });
+    const res = await fetch(imageUrl(image), { cache: 'no-store' });
     if (!res.ok) throw new Error('Could not read the saved image.');
     return res.blob();
   };
 
   const saveImage = () => {
-    if (data?.image && !window.confirm(`Order #${orderId} already has a saved invoice image. Replace it?`)) return;
+    if (mismatch) return;
+    if (image && !window.confirm(`Order #${orderId} already has a saved ${docLabel.toLowerCase()} image. Replace it?`)) return;
     return run(async () => {
-      await saveInvoiceImage(orderId, await captureAsBlob(sheetRef.current));
+      await saveInvoiceImage(orderId, await captureAsBlob(sheetRef.current), docType);
       await load();
-      setNotice(`Invoice for order #${orderId} saved.`);
+      setNotice(`${docLabel} for order #${orderId} saved.`);
     }, 'Could not save the image.');
   };
 
   const downloadImage = () =>
     run(async () => {
       const blob = showSaved ? await fetchSavedBlob() : await captureAsBlob(sheetRef.current);
-      downloadBlob(blob, `invoice-${orderId}.png`);
+      downloadBlob(blob, `${filePrefix}-${orderId}.png`);
     }, 'Download failed.');
 
   const savePdf = () =>
@@ -90,18 +126,18 @@ export default function InvoiceDetail({ orderId }) {
       const dataUrl = showSaved
         ? await blobToDataUrl(await fetchSavedBlob())
         : await captureAsDataUrl(sheetRef.current);
-      await downloadPdf(dataUrl, `invoice-${orderId}.pdf`);
+      await downloadPdf(dataUrl, `${filePrefix}-${orderId}.pdf`);
     }, 'Could not create the PDF.');
 
   useEffect(() => {
-    if (!data?.invoice || data.image) return;
+    if (!data?.invoice || image || mismatch) return;
     const t = setTimeout(() => {
       if (autoSaved.current) return;
       autoSaved.current = true;
       saveImage();
     }, 400);
     return () => clearTimeout(t);
-  }, [data]); 
+  }, [data]);
 
   return (
     <div className="hinv">
@@ -109,14 +145,27 @@ export default function InvoiceDetail({ orderId }) {
         <Link className="back" href={BASE} aria-label="Back to all invoices">
           <img className="back-img" src={arrowSrc} alt="" />
         </Link>
-        <h2>Order #{orderId}</h2>
+        <h2>{docLabel} – Order #{orderId}</h2>
         <span className="spacer" />
+
+        {/* Do alag views: Proforma  |  Invoice */}
+        {isInvoice ? (
+          <button type="button" className="btn ghost" disabled={busy} onClick={() => switchType('proforma')}>
+            View Proforma
+          </button>
+        ) : (
+          hasProforma && (
+            <button type="button" className="btn" disabled={busy} onClick={() => switchType('invoice')}>
+              {hasInvoice ? 'View Invoice' : 'Generate Invoice'}
+            </button>
+          )
+        )}
 
         {data && (
           <>
-            {showSheet && (
+            {showSheet && !mismatch && (
               <button type="button" className="btn" disabled={busy} onClick={saveImage}>
-                {busy ? 'Please wait...' : 'Save invoice image'}
+                {busy ? 'Please wait...' : `Save ${docLabel.toLowerCase()} image`}
               </button>
             )}
             {(showSaved || showSheet) && (
@@ -129,7 +178,7 @@ export default function InvoiceDetail({ orderId }) {
             {showSaved && (
               <button type="button" className="btn ghost" onClick={() => setRegenerate(true)}>Regenerate</button>
             )}
-            {showSheet && data.image && (
+            {showSheet && image && (
               <button type="button" className="btn ghost" disabled={busy} onClick={() => setRegenerate(false)}>Cancel</button>
             )}
           </>
@@ -138,16 +187,22 @@ export default function InvoiceDetail({ orderId }) {
 
       {busy && !data && <p className="note noprint">Loading...</p>}
       {error && <p className="err noprint" role="alert">{error}</p>}
+      {mismatch && !error && (
+        <p className="err noprint" role="alert">
+          Server abhi invoice type support nahi kar raha (proforma wali image aa rahi hai), isliye invoice save nahi hoga. Backend mein ?type=invoice add karo.
+        </p>
+      )}
       {notice && !error && <p className="note noprint" role="status">{notice}</p>}
-      {data && !data.invoice && !data.image && !busy && (
+      {data && !data.invoice && !image && !busy && (
         <p className="err noprint" role="alert">Invoice data was not returned by the server.</p>
       )}
 
       {showSaved && (
         <img
+          key={docType}
           className="himg"
-          src={imageUrl(data.image)}
-          alt={`Invoice ${orderId}`}
+          src={imageUrl(image)}
+          alt={`${docLabel} ${orderId}`}
           onError={() => {
             setNotice('');
             setError('The invoice is saved, but its image cannot be loaded (check the uploads URL). Showing the live invoice instead.');
@@ -159,7 +214,7 @@ export default function InvoiceDetail({ orderId }) {
       {showSheet && (
         <div className="hscroll">
           <div ref={sheetRef} className="hcapture">
-            <InvoiceSheet inv={data.invoice} />
+            <InvoiceSheet key={docType} inv={data.invoice} type={docType} />
           </div>
         </div>
       )}

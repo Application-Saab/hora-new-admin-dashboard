@@ -176,3 +176,6 @@
   .hbox { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .hfoot { break-inside: avoid; }
 }
+
+.hwords { font-weight: 500; margin: 12px 0; }
+.hbank { margin-top: 16px; max-width: 360px; }
