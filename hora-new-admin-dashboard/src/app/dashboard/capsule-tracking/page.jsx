@@ -194,6 +194,7 @@ const Capsuletracking = () => {
                   <th>Total From Drive</th>
                   <th>Status</th>
                   <th>Total Registered users</th>
+                  <th>Zoom in Count</th>
                   <th>Face Counts</th>
                   <th>Face Recognition</th>
                   <th>Folders</th>
@@ -351,6 +352,7 @@ const Capsuletracking = () => {
                               </span>
                             </td>
                             <td>{order?.counts?.totalViews || 0}</td>
+                            <td>{order?.zoomInCount || 0}</td>
                             <td>{order?.counts?.totalPersonCount || 0}</td>
                             <td>{order?.counts?.faceRecognitionCount || 0}</td>
                             <td>{order?.counts?.otherSubFoldersCount || 0}</td>
