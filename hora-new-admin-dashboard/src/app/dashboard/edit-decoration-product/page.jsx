@@ -680,7 +680,6 @@ const DecorationEditor = () => {
   const [executionPrice, setExecutionPrice] = useState(0);
   const [advancePercent, setAdvancePercent] = useState(0);
   const [option2Text, setOption2Text] = useState("");
-  const [nextId, setNextId] = useState(2);
   const [callChecklist, setCallChecklist] = useState({
     designType: {},
   });
@@ -1016,7 +1015,6 @@ const DecorationEditor = () => {
         previewText: "",
       },
     ]);
-    setNextId((prev) => prev + 1);
   };
 
   const handleRemoveInclusion = (id) => {
@@ -1181,7 +1179,6 @@ const DecorationEditor = () => {
       }));
 
       setInclusions(mapped);
-      setNextId(mapped.length + 1);
     } else {
       setMode("Option2");
 
@@ -1199,7 +1196,6 @@ const DecorationEditor = () => {
           previewText: "",
         },
       ]);
-      setNextId(2);
 
       const inclusionText = item.inclusion
         ?.map((i) => i.replace(/<[^>]*>/g, ""))
@@ -1439,7 +1435,6 @@ const DecorationEditor = () => {
         previewText: "",
       },
     ]);
-    setNextId(2);
   };
 
   const handleSaveChanges = async () => {

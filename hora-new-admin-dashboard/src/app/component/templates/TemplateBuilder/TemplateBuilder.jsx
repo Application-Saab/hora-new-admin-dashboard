@@ -1204,7 +1204,7 @@ const PhotoEditor = ({ element, onChange, onReset }) => {
       {!isCircle && (
         <>
           <div className="tb-editor-section-title">
-            Corners alag alag (pehle "sab corners" bharo, phir jo corner alag chahiye sirf wahi badlo)
+            Corners alag alag (pehle &quot;sab corners&quot; bharo, phir jo corner alag chahiye sirf wahi badlo)
           </div>
           <div style={styles.grid}>
             {n("Top-left radius (px)", "radiusTL")}
