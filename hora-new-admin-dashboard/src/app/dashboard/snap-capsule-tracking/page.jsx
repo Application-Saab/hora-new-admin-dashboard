@@ -22,6 +22,19 @@ const formatEventDate = (iso) =>
 
 const shortId = (id) => (id ? `${id.slice(0, 8)}…` : "—");
 
+// "IN" → "🇮🇳 India". Country comes from the visitor's IP (backend).
+const countryNames = typeof Intl !== "undefined" && Intl.DisplayNames ? new Intl.DisplayNames(["en"], { type: "region" }) : null;
+const flag = (code) => String.fromCodePoint(...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
+const countryName = (code) => {
+  if (!code) return "";
+  try {
+    return (countryNames && countryNames.of(code)) || code;
+  } catch {
+    return code;
+  }
+};
+const formatCountry = (code) => (code ? `${flag(code)} ${countryName(code)}` : "—");
+
 // One row per capsule; a visitor without capsules gets one row. When the
 // search matched an event name or short code (not the visitor's email or
 // ID), only the matching capsules are shown.
@@ -40,8 +53,12 @@ function toRows(users, search = "") {
 export default function SnapCapsulePage() {
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
+  // Dates being picked (draft) and the dates in use; Submit applies them.
+  const [fromInput, setFromInput] = useState("");
+  const [toInput, setToInput] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [dateError, setDateError] = useState("");
   const [page, setPage] = useState(1);
   const [result, setResult] = useState({ items: [], total: 0, summary: null });
   const [loading, setLoading] = useState(true);
@@ -70,6 +87,27 @@ export default function SnapCapsulePage() {
     };
   }, [page, appliedSearch, from, to]);
 
+  function applyDates(event) {
+    event.preventDefault();
+    if (fromInput && toInput && fromInput > toInput) {
+      setDateError("“From” must be on or before “To”.");
+      return;
+    }
+    setDateError("");
+    setFrom(fromInput);
+    setTo(toInput);
+    setPage(1);
+  }
+
+  function clearDates() {
+    setFromInput("");
+    setToInput("");
+    setDateError("");
+    setFrom("");
+    setTo("");
+    setPage(1);
+  }
+
   async function downloadExcel() {
     setExporting(true);
     try {
@@ -82,6 +120,10 @@ export default function SnapCapsulePage() {
       const rows = toRows(users, appliedSearch).map(({ user, capsule }) => ({
         Email: user.email || "",
         "Visitor ID": user.visitorId,
+        Country: countryName(user.country),
+        "First Visit": user.firstSeenAt ? new Date(user.firstSeenAt).toLocaleString("en-IN") : "",
+        "Last Visit": user.lastSeenAt ? new Date(user.lastSeenAt).toLocaleString("en-IN") : "",
+        Visits: user.visits || 0,
         "Event Name": capsule ? capsule.eventName : "",
         "Event Date": capsule ? capsule.eventDate || "" : "",
         "Web Link": capsule ? capsule.webLink : "",
@@ -123,19 +165,33 @@ export default function SnapCapsulePage() {
       <section className="sc-card">
         <div className="sc-toolbar">
           <input className="sc-input" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search…" aria-label="Search" />
-          <label className="sc-date">
-            From
-            <input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} />
-          </label>
-          <label className="sc-date">
-            To
-            <input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} />
-          </label>
+          <form className="sc-dates" onSubmit={applyDates}>
+            <label className="sc-date">
+              From
+              <input type="date" value={fromInput} max={toInput || undefined} onChange={(e) => setFromInput(e.target.value)} />
+            </label>
+            <label className="sc-date">
+              To
+              <input type="date" value={toInput} min={fromInput || undefined} onChange={(e) => setToInput(e.target.value)} />
+            </label>
+            <button type="submit" className="sc-button sc-button-primary" disabled={loading}>
+              Submit
+            </button>
+            {from || to || fromInput || toInput ? (
+              <button type="button" className="sc-button sc-button-light" onClick={clearDates}>
+                Clear
+              </button>
+            ) : null}
+          </form>
           <button type="button" className="sc-button sc-button-green" onClick={downloadExcel} disabled={exporting || !result.total}>
             {exporting ? "Preparing…" : "Download Excel"}
           </button>
         </div>
-        <p className="sc-muted sc-small">Search by email, event name, short code or visitor ID. Dates filter by the visitor&apos;s last visit.</p>
+        <p className="sc-muted sc-small">
+          Search by email, event name, short code or visitor ID. Pick dates and press Submit to filter by the visitor&apos;s last visit. Most recent
+          visitors first.
+        </p>
+        {dateError ? <p className="sc-error">{dateError}</p> : null}
 
         {error ? <p className="sc-error">{error}</p> : null}
         <div className="sc-table-wrap" aria-busy={loading}>
@@ -145,6 +201,10 @@ export default function SnapCapsulePage() {
                 <th>#</th>
                 <th>Email</th>
                 <th>Visitor ID</th>
+                <th>Country</th>
+                <th>Last Visit</th>
+                <th>First Visit</th>
+                <th>Visits</th>
                 <th>Event Name</th>
                 <th>Event Date</th>
                 <th>Web Link</th>
@@ -166,6 +226,10 @@ export default function SnapCapsulePage() {
                       <CopyButton text={user.visitorId} label="Copy visitor ID" />
                     </span>
                   </td>
+                  <td className="sc-nowrap">{formatCountry(user.country)}</td>
+                  <td className="sc-nowrap">{formatDateTime(user.lastSeenAt)}</td>
+                  <td className="sc-nowrap">{formatDateTime(user.firstSeenAt)}</td>
+                  <td>{user.visits || "—"}</td>
                   {capsule ? (
                     <>
                       <td className="sc-strong">{capsule.eventName}</td>

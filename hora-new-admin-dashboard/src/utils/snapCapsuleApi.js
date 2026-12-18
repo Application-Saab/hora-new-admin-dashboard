@@ -50,5 +50,6 @@ const query = (params) => {
   return text ? `?${text}` : "";
 };
 
-// GET /api/admin/users?page=&limit= → { items: [{ visitorId, email, capsules }], total, page, limit }
+// GET /api/admin/users?page=&limit=&search=&from=&to= → { items: [{ visitorId, email, country, visits,
+// firstSeenAt, lastSeenAt, capsules }], total, page, limit, summary }. Most recent visitors first.
 export const getUsers = (params) => call(`/api/admin/users${query(params)}`);
