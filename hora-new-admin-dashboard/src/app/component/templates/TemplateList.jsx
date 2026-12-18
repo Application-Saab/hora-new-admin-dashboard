@@ -47,8 +47,16 @@ const getImage = (t) =>
 
 // bg file names are saved as "<timestamp>-name.png": hide the timestamp part
 const getName = (t) => {
-  const raw = t?.name || t?.templateName || t?.fileName || t?.configs?.bgImageName || "";
+  const raw =
+    t?.templateName ||
+    t?.name ||
+    t?.fileName ||
+    t?.configs?.templateName ||
+    t?.configs?.bgImageName ||
+    "";
+
   const clean = String(raw).replace(/^\d{10,}-/, "");
+
   return clean || `Template ${String(getId(t)).slice(-6)}`;
 };
 
