@@ -52,6 +52,23 @@ const CATEGORIES = [
   "Other",
 ];
 
+/* Invitation name: Theme Name + Age Number + Event Name + Format Type */
+const NAME_SEPARATOR = " "; // chaho to " - " ya " | " kar do
+const FORMAT_TYPES = [
+  { group: "Plain poster invite", options: ["Classic Card", "Static Invite"] },
+  { group: "GIF invite", options: ["Motion Card", "Animated Invite"] },
+  { group: "Video invite", options: ["Video Story", "Cinematic Invite"] },
+  { group: "Javascript Video Invite", options: ["Interactive Video", "Smart Video Invite"] },
+  { group: "AI generated premium video invites", options: ["Bespoke Film", "Director's Cut Invite"] },
+];
+const buildInviteName = (meta) =>
+  meta.themeName?.trim() && meta.formatType
+    ? [meta.themeName, meta.ageNumber, meta.eventName?.trim() || meta.category, meta.formatType]
+        .map((part) => String(part || "").trim())
+        .filter(Boolean)
+        .join(NAME_SEPARATOR)
+    : "";
+
 // Dropdown options for Name case / Second name case / Address case / Month case / Time case
 const CASE_OPTIONS = [
   { value: "default", label: "Default (as typed)" },
@@ -201,6 +218,23 @@ const clamp = (value, min, max) =>
 const round1 = (value) => Math.round(Number(value) * 10) / 10;
 const r2 = (value) => Math.round(Number(value) * 100) / 100;
 
+// box-shadow: user CSS jaisa likhta hai ("0 4px 12px rgba(0,0,0,.3)"). "box-shadow:" prefix,
+// "!important" aur ";" hata diye jate hain.
+const cleanShadow = (v) =>
+  String(v || "")
+    .replace(/^\s*box-shadow\s*:/i, "")
+    .replace(/!important/gi, "")
+    .replace(/;+\s*$/, "")
+    .trim();
+
+// px values ko --s se scale karta hai (preview aur invite page mein same dikhe)
+const scaleShadow = (v) =>
+  cleanShadow(v).replace(/(-?\d*\.?\d+)px/g, (_m, n) => `calc(${n}px * var(--s, 1))`);
+
+// Edit mode: saved cssCode se wapas user wali shadow text
+const unscaleShadow = (v) =>
+  String(v || "").replace(/calc\((-?[\d.]+)px \* var\(--s, 1\)\)/g, "$1px");
+
 const appendNestedFormData = (formData, key, value) => {
   if (value === undefined || value === null) return;
 
@@ -326,6 +360,7 @@ const DEFAULT_TEXT = {
   lineHeight: 1.2,
   opacity: 1,
   shadowSize: 0,
+  textShadow: "",
   strokeWidth: 0,
   strokeColor: "#ffffff",
   rotate: 0,
@@ -346,6 +381,9 @@ const makeEls = () => ({
     sample: "25",
     prefix: "",
     suffix: "th Birthday",
+    suffixSize: 100,
+    suffixX: 0,
+    suffixY: 0,
   },
   hero: {
     on: true,
@@ -353,7 +391,7 @@ const makeEls = () => ({
     left: 0,
     w: 120,
     h: 120,
-    shape: "circle",
+    shape: "circle", // circle | oval | rounded | square
     radius: "", // px, sab corners ke liye (blank = shape ka default)
     // har corner ka alag radius (blank = upar wala "radius" lega)
     radiusTL: "",
@@ -364,6 +402,7 @@ const makeEls = () => ({
     borderWidth: 0,
     opacity: 1,
     rotate: 0,
+    boxShadow: "", // CSS jaise: 0 4px 12px rgba(0,0,0,0.3)
   },
   date: { ...DEFAULT_TEXT, top: 255, left: 0, size: 20, width: 80 },
   // separate date parts (used only when "Month / Date / Year alag alag" is on)
@@ -392,6 +431,7 @@ const BLANK_TEXT = {
   lineHeight: "",
   opacity: "",
   shadowSize: "",
+  textShadow: "",
   strokeWidth: "",
   strokeColor: "",
   rotate: "",
@@ -404,6 +444,9 @@ const BLANK_TEXT = {
   sample: "",
   prefix: "",
   suffix: "",
+  suffixSize: "",
+  suffixX: "",
+  suffixY: "",
 };
 
 const BLANK_HERO = {
@@ -422,6 +465,7 @@ const BLANK_HERO = {
   borderWidth: "",
   opacity: "",
   rotate: "",
+  boxShadow: "",
 };
 
 const makeBlankEls = () => {
@@ -434,7 +478,10 @@ const makeBlankEls = () => {
 
 const makeMeta = () => ({
   category: "Birthday",
-  templateName: "",
+  themeName: "",
+  ageNumber: "",
+  eventName: "",
+  formatType: "",
   dateFormatCase: "6",
   dateSplit: false,
   nameCase: "upper",
@@ -512,7 +559,12 @@ const FONT_URLS = (els) => {
     if (!fonts.has(font)) fonts.set(font, new Set());
     fonts.get(font).add(numeric(element.weight, 400));
   });
-
+  const age = els.age;
+  const sfxFont = (age.suffixFont || age.font || "").trim();
+  if (age.on && sfxFont) {
+    if (!fonts.has(sfxFont)) fonts.set(sfxFont, new Set());
+    fonts.get(sfxFont).add(numeric(age.suffixWeight, numeric(age.weight, 400)));
+  }
   return [...fonts.entries()].map(([font, weights]) => {
     const family = encodeURIComponent(font).replace(/%20/g, "+");
     const sorted = [...new Set([400, ...weights])].sort((a, b) => a - b);
@@ -557,7 +609,10 @@ const curveCss = (className, el) => {
     "height: auto;",
     "overflow: visible;",
   ];
-  if (shadow > 0) {
+  const custom = customShadowList(el.textShadow);
+  if (custom.length) {
+    svg.push(`filter: ${custom.map((s) => `drop-shadow(${scaleShadow(s)})`).join(" ")};`);
+  } else if (shadow > 0) {
     svg.push(
       `filter: drop-shadow(0 calc(${r2(shadow / 4)}px * var(--s, 1)) calc(${r2(shadow / 2)}px * var(--s, 1)) rgba(0,0,0,.35));`
     );
@@ -593,6 +648,23 @@ const curveCss = (className, el) => {
   -webkit-text-stroke makes sharp spiky corners on script fonts, this does not.
   Also works in html2canvas (download image).
 */
+// text-shadow mein spread (4th value) nahi hota, isliye wo hata dete hain
+const customShadowList = (value) =>
+  cleanShadow(String(value || "").replace(/^\s*text-shadow\s*:/i, ""))
+    .split(/,(?![^(]*\))/)
+    .map((part) =>
+      part
+        .trim()
+        .replace(/((?:-?[\d.]+(?:px)?\s+){2}[\d.]+(?:px)?)\s+-?[\d.]+(?:px)?(?=\s|$)/, "$1")
+    )
+    .filter(Boolean);
+
+// edit mode mein value wapas padhne ke liye
+const customShadowVar = (element) => {
+  const list = customShadowList(element.textShadow);
+  return list.length ? `--custom-shadow: ${list.join(", ")};` : "";
+};
+
 const buildTextShadow = (element) => {
   const parts = [];
   const width = numeric(element.strokeWidth, 0);
@@ -612,8 +684,11 @@ const buildTextShadow = (element) => {
   }
 
   // Shadow: `shadowSize` = blur in px (typed by the user, 0 = off). Offset is size / 4.
+  const custom = customShadowList(element.textShadow);
   const shadowSize = numeric(element.shadowSize, 0);
-  if (shadowSize > 0) {
+  if (custom.length) {
+    parts.push(...custom.map(scaleShadow));
+  } else if (shadowSize > 0) {
     const offset = Math.round((shadowSize / 4) * 100) / 100;
     parts.push(`0 calc(${offset}px * var(--s, 1)) calc(${shadowSize}px * var(--s, 1)) rgba(0,0,0,.35)`);
   }
@@ -664,6 +739,7 @@ const textCss = (className, element, withPos = false) => {
   if (numeric(element.letterSpacing, 0)) rules.push(`letter-spacing: ${numeric(element.letterSpacing, 0)}em;`);
   const textShadow = buildTextShadow(element);
   if (textShadow) rules.push(`text-shadow: ${textShadow};`);
+  if (customShadowVar(element)) rules.push(customShadowVar(element));
   rules.push(`transform: translateX(${shiftX}) rotate(${numeric(element.rotate, 0)}deg);`);
   rules.push("transform-origin: center center;");
   const base = `.${className} {\n${rules.map((rule) => `  ${rule}`).join("\n")}\n}`;
@@ -698,17 +774,20 @@ const buildCss = (els, sep = "", timeCase = "default") => {
 
   if (els.name.on) css.push(textCss("name", els.name));
   if (els.name2.on) css.push(textCss("name2", els.name2));
-  if (els.age.on) css.push(textCss("age", els.age));
+  if (els.age.on) {
+    css.push(textCss("age", els.age));
+    if (!getCurve("age", els.age)) css.push(ageSuffixCss(els.age));
+  }
 
   if (els.hero.on) {
     const { hero } = els;
-    // circle = hamesha 50%.
+    // circle / oval = hamesha 50% (oval mein width != height hoti hai, isliye ellipse banta hai).
     // Warna: agar koi corner alag bhara hai to 4 values (TL TR BR BL), khali corner "radius" ki value leta hai.
     // Warna "radius" (px), warna shape ka default.
     const corners = [hero.radiusTL, hero.radiusTR, hero.radiusBR, hero.radiusBL];
     const baseRadius = !isBlank(hero.radius) ? numeric(hero.radius, 0) : hero.shape === "rounded" ? 16 : 0;
     const radius =
-      hero.shape === "circle"
+      ["circle", "oval"].includes(hero.shape)
         ? "50%"
         : corners.some((v) => !isBlank(v))
           ? corners.map((v) => `calc${sc(isBlank(v) ? baseRadius : numeric(v, 0))}`).join(" ") // TL TR BR BL
@@ -718,6 +797,8 @@ const buildCss = (els, sep = "", timeCase = "default") => {
               ? "16px"
               : "0";
 
+    const heroShadow = cleanShadow(hero.boxShadow);
+
     // Centered with plain `left` math (no translateX), so nothing else that sets
     // `transform` on the photo box (drag / zoom) can push it off position.
     const heroRotate = numeric(hero.rotate, 0);
@@ -725,7 +806,7 @@ const buildCss = (els, sep = "", timeCase = "default") => {
   position: absolute;
   left: calc(50% + ${sc(numeric(hero.left, 0))} - ${sc(numeric(hero.w, 120) / 2)});
   right: auto;
-  margin: 0;${heroRotate ? `\n  transform: rotate(${heroRotate}deg);` : ""}
+  margin: 0;${heroRotate ? `\n  transform: rotate(${heroRotate}deg) !important;` : ""}
   transform-origin: center center;
   display: flex;
   align-items: center;
@@ -733,7 +814,7 @@ const buildCss = (els, sep = "", timeCase = "default") => {
   overflow: hidden;
   border-radius: ${radius};
   border: ${numeric(hero.borderWidth, 0)}px solid ${hero.borderColor};
-  opacity: ${numeric(hero.opacity, 1)};
+  opacity: ${numeric(hero.opacity, 1)};${heroShadow ? `\n  box-shadow: ${scaleShadow(heroShadow)};` : ""}
 }`);
     css.push(`.template-image {
   position: absolute;
@@ -747,6 +828,10 @@ const buildCss = (els, sep = "", timeCase = "default") => {
   if (els.date.on) {
     const { date } = els;
     const shadow = buildTextShadow(date);
+    // align: left / center / right (baaki fields jaisa): `left` value us edge / center ka point hai
+    const dAlign = ["left", "right"].includes(date.align) ? date.align : "center";
+    const dShift = dAlign === "left" ? "0" : dAlign === "right" ? "-100%" : "-50%";
+    const dJustify = dAlign === "left" ? "flex-start" : dAlign === "right" ? "flex-end" : "center";
     css.push(`.date-row {
   position: absolute;
   left: calc(50% + ${sc(numeric(date.left, 0))});
@@ -757,21 +842,21 @@ const buildCss = (els, sep = "", timeCase = "default") => {
   margin: 0;
   padding: 0 calc(4px * var(--s, 1));
   box-sizing: border-box;
-  transform: translateX(-50%) rotate(${numeric(date.rotate, 0)}deg);
+  transform: translateX(${dShift}) rotate(${numeric(date.rotate, 0)}deg);
   transform-origin: center center;
   display: flex;
-  justify-content: center;
+  justify-content: ${dJustify};
   align-items: center;
   flex-wrap: wrap;
   gap: calc(${sep ? 2 : 8}px * var(--s, 1));
-  text-align: center;
+  text-align: ${dAlign};
   line-height: ${numeric(date.lineHeight, 1.2)};
   opacity: ${numeric(date.opacity, 1)};
 }`);
     css.push(`.month, .day {
   ${date.font ? `font-family: '${date.font}';\n  ` : ""}font-weight: ${numeric(date.weight, 400)};${date.color ? `\n  color: ${date.color};` : ""}${date.italic ? "\n  font-style: italic;" : ""}${
       numeric(date.letterSpacing, 0) ? `\n  letter-spacing: ${numeric(date.letterSpacing, 0)}em;` : ""
-    }${shadow ? `\n  text-shadow: ${shadow};` : ""}
+    }${shadow ? `\n  text-shadow: ${shadow};` : ""}${customShadowVar(date) ? `\n  ${customShadowVar(date)}` : ""}
 }`);
   }
 
@@ -800,6 +885,56 @@ const buildCss = (els, sep = "", timeCase = "default") => {
   return css.join("\n");
 };
 
+// AGE: st / nd / rd / th ko alag span mein daalte hain, taaki uska size / position set ho sake
+const ordinalSuffix = (value) => {
+  const n = parseInt(value, 10);
+  if (n % 100 >= 11 && n % 100 <= 13) return "th";
+  return { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th";
+};
+
+const wrapAgeSuffix = (suffix) => {
+  const text = suffix || "";
+  const span = (t) => `<span class="age-suffix">${t}</span>`;
+  if (!text.trim()) return span("th") + text;
+  const hit = text.match(/^(\s*)(st|nd|rd|th)(?=$|[^a-z]|birthday|bday|anniversary)/i);
+  if (hit) return hit[1] + span(hit[2]) + text.slice(hit[0].length);
+  if (/^\s*(birthday|bday|b'day|anniversary)/i.test(text)) return span("th") + text;
+  return text; // jaise " Years"
+};
+
+const ageSuffixCss = (el) => {
+  const rules = [
+    "display: inline-block;",
+    "position: relative;",
+    `font-size: ${clamp(numeric(el.suffixSize, 100), 10, 300)}%;`,
+    `left: calc(${sc(numeric(el.suffixX, 0))});`,
+    `top: calc(${sc(numeric(el.suffixY, 0))});`,
+  ];
+  if (el.suffixColor) rules.push(`color: ${el.suffixColor};`);
+  if (el.suffixFont) rules.push(`font-family: '${el.suffixFont}';`);
+  if (!isBlank(el.suffixWeight)) rules.push(`font-weight: ${numeric(el.suffixWeight, 400)};`);
+  if (el.suffixItalic !== undefined) rules.push(`font-style: ${el.suffixItalic ? "italic" : "normal"};`);
+  if (!isBlank(el.suffixLetterSpacing)) rules.push(`letter-spacing: ${numeric(el.suffixLetterSpacing, 0)}em;`);
+  if (!isBlank(el.suffixOpacity)) rules.push(`opacity: ${numeric(el.suffixOpacity, 1)};`);
+  if (numeric(el.suffixRotate, 0)) rules.push(`transform: rotate(${numeric(el.suffixRotate, 0)}deg);`);
+
+  const ownShadow = ["suffixStrokeWidth", "suffixStrokeColor", "suffixShadowSize", "suffixTextShadow"]
+    .some((k) => !isBlank(el[k]));
+  if (ownShadow) {
+    const style = {
+      strokeWidth: isBlank(el.suffixStrokeWidth) ? el.strokeWidth : el.suffixStrokeWidth,
+      strokeColor: el.suffixStrokeColor || el.strokeColor,
+      shadowSize: isBlank(el.suffixShadowSize) ? el.shadowSize : el.suffixShadowSize,
+      textShadow: !isBlank(el.suffixTextShadow)
+        ? el.suffixTextShadow
+        : isBlank(el.suffixShadowSize) ? el.textShadow : "",
+    };
+    rules.push(`text-shadow: ${buildTextShadow(style) || "none"};`);
+    if (customShadowVar(style)) rules.push(customShadowVar(style));
+  }
+  return `.age .age-suffix {\n${rules.map((r) => `  ${r}`).join("\n")}\n}`;
+};
+
 // W = template width (curve ke arc ki geometry ke liye)
 const buildJs = (els, sep = "", W = 377) => {
   const rows = [];
@@ -812,7 +947,9 @@ const buildJs = (els, sep = "", W = 377) => {
   }
   if (els.age.on) {
     // prefix / suffix are fixed template text, {{age}} is filled by the renderer
-    const ageInner = `${els.age.prefix || ""}{{age}}${els.age.suffix || ""}`;
+    // curve (SVG) mein span nahi chalta
+    const ageSuffix = getCurve("age", els.age) ? els.age.suffix || "" : wrapAgeSuffix(els.age.suffix);
+    const ageInner = `${els.age.prefix || ""}{{age}}${ageSuffix}`;
     rows.push(`<div class="age editable editborder" data-field="age" style="font-size:{{ageFontSize}}px;top:{{agePosition}}px;">${curveWrap("age", els.age, ageInner, W)}</div>`);
   }
   if (els.hero.on) {
@@ -1024,7 +1161,48 @@ const CurveSlider = ({ value, onChange }) => {
     </Field>
   );
 };
+const SuffixStyle = ({ element, onChange }) => {
+  const input = (label, prop, base) => (
+    <Field label={label}>
+      <input
+        className="tb-field-input"
+        value={element[prop] ?? ""}
+        placeholder={String(element[base] ?? "")}
+        onChange={(e) => onChange({ [prop]: e.target.value })}
+      />
+    </Field>
+  );
+  const color = (label, prop, base) => (
+    <Field label={label}>
+      <ColorField value={element[prop] || element[base]} onChange={(v) => onChange({ [prop]: v })} />
+    </Field>
+  );
 
+  return (
+    <>
+      <div className="tb-editor-section-title">st / nd / rd / th ka style (khali = Age jaisa)</div>
+      <div style={styles.grid}>
+        {color("Color", "suffixColor", "color")}
+        {input("Font family", "suffixFont", "font")}
+        {input("Font weight", "suffixWeight", "weight")}
+        {input("Letter spacing (em)", "suffixLetterSpacing", "letterSpacing")}
+        {input("Opacity (0-1)", "suffixOpacity")}
+        {input("Rotate (degrees)", "suffixRotate")}
+        {input("Stroke width (px)", "suffixStrokeWidth", "strokeWidth")}
+        {color("Stroke color", "suffixStrokeColor", "strokeColor")}
+        {input("Shadow (px)", "suffixShadowSize", "shadowSize")}
+        {input("Custom shadow", "suffixTextShadow", "textShadow")}
+      </div>
+      <label className="tb-check-label">
+        <input
+          type="checkbox"
+          checked={!!(element.suffixItalic ?? element.italic)}
+          onChange={(e) => onChange({ suffixItalic: e.target.checked })}
+        /> Italic
+      </label>
+    </>
+  );
+};
 const TextEditor = ({ elementKey, element, onChange, onReset }) => {
   const isSample = ["name", "name2", "address", "age"].includes(elementKey);
   const canCurve = CURVE_KEYS.includes(elementKey);
@@ -1073,6 +1251,47 @@ const TextEditor = ({ elementKey, element, onChange, onReset }) => {
         </div>
       )}
 
+      {elementKey === "age" && (
+        <>
+          <div className="tb-editor-section-title">st / nd / rd / th ka size aur position</div>
+          {numeric(element.curve, 0) !== 0 ? (
+            <div className="tb-message" style={{ margin: 0 }}>
+              Curve wale age mein ye kaam nahi karega. Iske liye Curve 0 karo.
+            </div>
+          ) : (
+            <div style={{ display: "grid", gap: 10 }}>
+              {[
+                ["suffixSize", "Size (%)", 20, 200, 100],
+                ["suffixX", "Left / Right (px, minus = left)", -100, 100, 0],
+                ["suffixY", "Upar / Neeche (px, minus = upar)", -100, 100, 0],
+              ].map(([prop, label, min, max, fallback]) => (
+                <Field key={prop} label={label}>
+                  <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                    <input
+                      type="range"
+                      min={min}
+                      max={max}
+                      value={numeric(element[prop], fallback)}
+                      onChange={(event) => onChange({ [prop]: Number(event.target.value) })}
+                      style={{ flex: 1, minWidth: 0, accentColor: "#567AAE" }}
+                    />
+                    <input
+                      className="tb-field-input"
+                      type="text"
+                      value={element[prop] ?? ""}
+                      onChange={(event) => onChange({ [prop]: event.target.value })}
+                      style={{ width: 64, flex: "0 0 auto", textAlign: "center" }}
+                    />
+                  </div>
+                </Field>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      {elementKey === "age" && !numeric(element.curve, 0) && (
+        <SuffixStyle element={element} onChange={onChange} />
+      )}
       <div className="tb-editor-section-title">Position &amp; max width (border text ke size ke hisaab se auto hoga)</div>
       <div style={styles.grid}>
         {n(`${fields.pos} (top px)`, "top")}
@@ -1106,31 +1325,38 @@ const TextEditor = ({ elementKey, element, onChange, onReset }) => {
           <ColorField value={element.strokeColor} onChange={(value) => onChange({ strokeColor: value })} />
         </Field>
         {n("Shadow (px likho, 0 = off)", "shadowSize")}
+        <Field label="Custom shadow (jaise: 0px 4px 12px rgba(255, 0, 0, 0.30))">
+          <input
+            className="tb-field-input"
+            type="text"
+            value={element.textShadow ?? ""}
+            placeholder="0px 4px 12px rgba(255, 0, 0, 0.30)"
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(event) => onChange({ textShadow: event.target.value })}
+          />
+        </Field>
       </div>
 
-      {elementKey !== "date" && (
-        <>
-          <div className="tb-editor-section-title">Text align</div>
-          <Field label="Text align (left = left se likhna shuru, right = right se, center = beech se)">
-            <select
-              className="tb-field-input"
-              value={element.align || "center"}
-              disabled={canCurve && numeric(element.curve, 0) !== 0}
-              onChange={(event) => onChange({ align: event.target.value })}
-            >
-              <option value="center">Center</option>
-              <option value="left">Left</option>
-              <option value="right">Right</option>
-            </select>
-          </Field>
-          {element.align && element.align !== "center" && !(canCurve && numeric(element.curve, 0) !== 0) && (
-            <div className="tb-message" style={{ margin: 0 }}>
-              {element.align === "left"
-                ? "Left align: upar wali left value text ki LEFT edge hai, text right ki taraf badhega."
-                : "Right align: upar wali left value text ki RIGHT edge hai, text left ki taraf badhega."}
-            </div>
-          )}
-        </>
+      <div className="tb-editor-section-title">Text align</div>
+      <Field label="Text align (left = left se likhna shuru, right = right se, center = beech se)">
+        <select
+          className="tb-field-input"
+          value={element.align || "center"}
+          disabled={canCurve && numeric(element.curve, 0) !== 0}
+          onChange={(event) => onChange({ align: event.target.value })}
+        >
+          <option value="center">Center</option>
+          <option value="left">Left</option>
+          <option value="right">Right</option>
+        </select>
+      </Field>
+      {element.align && element.align !== "center" && !(canCurve && numeric(element.curve, 0) !== 0) && (
+        <div className="tb-message" style={{ margin: 0 }}>
+          {element.align === "left"
+            ? "Left align: upar wali left value text ki LEFT edge hai, text right ki taraf badhega."
+            : "Right align: upar wali left value text ki RIGHT edge hai, text left ki taraf badhega."}
+        </div>
       )}
 
       <div className="tb-editor-section-title">Rotate &amp; Curve</div>
@@ -1159,6 +1385,7 @@ const TextEditor = ({ elementKey, element, onChange, onReset }) => {
 
 const PhotoEditor = ({ element, onChange, onReset }) => {
   const isCircle = element.shape === "circle";
+  const isRound = isCircle || element.shape === "oval"; // dono mein border-radius 50% hota hai
   const n = (label, prop) => <NumField label={label} element={element} prop={prop} onChange={onChange} />;
 
   return (
@@ -1179,19 +1406,23 @@ const PhotoEditor = ({ element, onChange, onReset }) => {
             onChange={(value) => onChange({ h: value, ...(isCircle ? { w: value } : {}) })}
           />
         </Field>
-        <Field label="Shape (circle / rounded / square)">
-          <input
+        <Field label="Shape">
+          <select
             className="tb-field-input"
-            type="text"
             value={element.shape ?? ""}
-            placeholder="circle, rounded, square"
             onChange={(event) => {
-              const shape = event.target.value.trim().toLowerCase();
+              const shape = event.target.value;
               onChange({ shape, ...(shape === "circle" ? { h: element.w } : {}) });
             }}
-          />
+          >
+            {isBlank(element.shape) && <option value="">-- select shape --</option>}
+            <option value="circle">Circle</option>
+            <option value="oval">Oval (width aur height alag)</option>
+            <option value="rounded">Rounded rectangle</option>
+            <option value="square">Square / Rectangle</option>
+          </select>
         </Field>
-        <Field label={isCircle ? "Border radius (px) — circle mein kaam nahi karta" : "Border radius (sab corners, px)"}>
+        <Field label={isRound ? "Border radius (px) — circle/oval mein kaam nahi karta" : "Border radius (sab corners, px)"}>
           <NumberField
             value={element.radius}
             onChange={(value) =>
@@ -1201,10 +1432,10 @@ const PhotoEditor = ({ element, onChange, onReset }) => {
         </Field>
       </div>
 
-      {!isCircle && (
+      {!isRound && (
         <>
           <div className="tb-editor-section-title">
-            Corners alag alag (pehle &quot;sab corners&quot; bharo, phir jo corner alag chahiye sirf wahi badlo)
+            Corners alag alag (pehle "sab corners" bharo, phir jo corner alag chahiye sirf wahi badlo)
           </div>
           <div style={styles.grid}>
             {n("Top-left radius (px)", "radiusTL")}
@@ -1223,6 +1454,22 @@ const PhotoEditor = ({ element, onChange, onReset }) => {
         </Field>
         {n("Opacity (0-1)", "opacity")}
         {n("templateCircleRotate (degrees)", "rotate")}
+      </div>
+
+      <div className="tb-editor-section-title">Box shadow (CSS jaise likho)</div>
+      <Field label="box-shadow (jaise: 0 4px 12px rgba(0,0,0,0.3))">
+        <input
+          className="tb-field-input"
+          type="text"
+          value={element.boxShadow ?? ""}
+          placeholder="0 4px 12px 2px rgba(0,0,0,0.3)"
+          spellCheck={false}
+          autoComplete="off"
+          onChange={(event) => onChange({ boxShadow: event.target.value })}
+        />
+      </Field>
+      <div className="tb-message" style={{ margin: 0 }}>
+        Format: <code>x y blur spread color</code>. Multiple shadows comma se alag karo. "box-shadow:" prefix ya ";" paste karoge to bhi chalega. <code>inset</code> shadow photo ke andar nahi dikhega (image uske upar hoti hai).
       </div>
 
       <button type="button" className="tb-action-button" style={styles.button} onClick={onReset}>
@@ -1296,6 +1543,9 @@ const parseTextStyle = (block) => {
   }
   if (maxRadius > 0) out.strokeWidth = Math.round(maxRadius * 100) / 100;
   if (strokeColor) out.strokeColor = strokeColor;
+
+  out.textShadow = getProp(block, "--custom-shadow");
+  if (out.textShadow) out.shadowSize = 0;
 
   return out;
 };
@@ -1415,6 +1665,9 @@ const configsToBuilderState = (template) => {
       const rowOpacity = parseFloat(getProp(rowBlock, "opacity"));
       if (Number.isFinite(rowLineHeight)) patch.lineHeight = rowLineHeight;
       if (Number.isFinite(rowOpacity)) patch.opacity = rowOpacity;
+      // date ka align .date-row ke text-align se aata hai
+      const rowAlign = getProp(rowBlock, "text-align");
+      if (["left", "right", "center"].includes(rowAlign)) patch.align = rowAlign;
     } else {
       Object.assign(patch, parseTextStyle(getRuleBlock(css, TEXT_SELECTORS[key])));
     }
@@ -1435,7 +1688,29 @@ const configsToBuilderState = (template) => {
 
     // AGE: prefix / suffix are read back from the saved jsCode
     if (key === "age") {
-      const ageMatch = js.match(
+      const sfx = getRuleBlock(css, "\\.age \\.age-suffix");
+      patch.suffixSize = num(parseFloat(getProp(sfx, "font-size")), 100);
+      const offset = (prop) => num(parseFloat((getProp(sfx, prop).match(/-?[\d.]+(?=px)/) || [])[0]), 0);
+      patch.suffixX = offset("left");
+      patch.suffixY = offset("top");
+            const s = parseTextStyle(sfx);
+      const put = (key, value) => {
+        if (value !== undefined && value !== "") patch[key] = value;
+      };
+      put("suffixColor", s.color);
+      put("suffixFont", s.font);
+      put("suffixWeight", s.weight);
+      put("suffixLetterSpacing", s.letterSpacing);
+      put("suffixOpacity", s.opacity);
+      put("suffixRotate", (sfx.match(/rotate\((-?[\d.]+)deg\)/) || [])[1]);
+      if (/font-style:/.test(sfx)) patch.suffixItalic = s.italic;
+      if (/text-shadow\s*:/.test(sfx)) {
+        put("suffixStrokeWidth", s.strokeWidth || 0);
+        put("suffixStrokeColor", s.strokeColor);
+        put("suffixShadowSize", s.shadowSize);
+        put("suffixTextShadow", s.textShadow);
+      }
+      const ageMatch = js.replace(/<span class="age-suffix">([^<]*)<\/span>/g, "$1").match(
         /data-field="age"[^>]*>(?:<svg[\s\S]*?<textPath[^>]*>)?([^{<]*)\{\{age\}\}([^<]*)<\/(?:div|textPath)>/
       );
       if (ageMatch) {
@@ -1457,6 +1732,8 @@ const configsToBuilderState = (template) => {
   };
   const radius = getProp(heroBlock, "border-radius");
   heroPatch.shape = !radius ? "" : radius.includes("50%") ? "circle" : radius !== "0" ? "rounded" : "square";
+  // 50% radius + width != height = oval
+  if (heroPatch.shape === "circle" && heroPatch.w !== heroPatch.h) heroPatch.shape = "oval";
   // radius: 1 value = sab corners, 4 values = TL TR BR BL
   const radiusVals = [...radius.matchAll(/calc\((-?[\d.]+)px \* var\(--s, 1\)\)/g)].map((m) => Number(m[1]));
   if (!radius.includes("50%")) {
@@ -1477,6 +1754,9 @@ const configsToBuilderState = (template) => {
   }
   const heroOpacity = parseFloat(getProp(heroBlock, "opacity"));
   if (Number.isFinite(heroOpacity)) heroPatch.opacity = heroOpacity;
+  // box-shadow: scaled calc() hata ke wahi text jo user ne likha tha
+  const heroShadow = getProp(heroBlock, "box-shadow");
+  if (heroShadow) heroPatch.boxShadow = unscaleShadow(heroShadow);
   elements.hero = { ...elements.hero, ...heroPatch };
 
   const categoryName =
@@ -1486,7 +1766,10 @@ const configsToBuilderState = (template) => {
 
   const meta = {
     category: categoryName,
-    templateName: "",
+    themeName: str(cfg.nameParts?.themeName),
+    ageNumber: str(cfg.nameParts?.ageNumber),
+    eventName: str(cfg.nameParts?.eventName),
+    formatType: str(cfg.nameParts?.formatType),
     dateFormatCase: str(cfg.dateFormatCase),
     dateSplit: Boolean(js) && js.includes('class="date-day '),
     nameCase: str(cfg.nameCase),
@@ -1934,7 +2217,14 @@ export default function TemplateBuilder() {
       image: PLACEHOLDER_IMG,
     };
 
-    return fillTemplate(jsCode, data);
+    const previewJs = jsCode.replace(
+      /(<span class="age-suffix">)(?:st|nd|rd|th)(<\/span>)/i,
+      (_m, open, close) => {
+        const sfx = ordinalSuffix(data.age);
+        return open + sfx + close;
+      }
+    );
+    return fillTemplate(previewJs, data);
   }, [jsCode, scale, H, safeElements, meta]);
 
   /*
@@ -1964,6 +2254,18 @@ export default function TemplateBuilder() {
         curved: Boolean(curvedText),
       };
     });
+
+    // AGE: st / nd / rd / th ka apna box (haath se drag karne ke liye)
+    const suffixNode = root.querySelector(".age-suffix");
+    if (suffixNode) {
+      const rect = suffixNode.getBoundingClientRect();
+      next.ageSuffix = {
+        w: r1(rect.width),
+        h: r1(rect.height),
+        cx: r1(rect.left + rect.width / 2 - stage.left - root.clientLeft),
+        cy: r1(rect.top + rect.height / 2 - stage.top - root.clientTop),
+      };
+    }
 
     setBoxes((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   }, []);
@@ -2046,6 +2348,10 @@ export default function TemplateBuilder() {
       startWidth: numeric(el.width, 80),
       startW: numeric(el.w, 0),
       startH: numeric(el.h, 0),
+      startSuffixX: numeric(el.suffixX, 0),
+      startSuffixY: numeric(el.suffixY, 0),
+      startSuffixSize: numeric(el.suffixSize, 100),
+      rotate: numeric(el.rotate, 0),
     };
   };
 
@@ -2054,6 +2360,22 @@ export default function TemplateBuilder() {
     if (!drag) return;
     const deltaX = (pointerRef.current.x - drag.startX) / scale;
     const deltaY = (pointerRef.current.y - drag.startY) / scale;
+
+    // AGE: st / nd / rd / th move (age rotate ho to bhi mouse ki direction mein) aur resize
+    if (drag.mode === "suffix-move") {
+      const rad = (drag.rotate * Math.PI) / 180;
+      updateElement("age", {
+        suffixX: round1(drag.startSuffixX + deltaX * Math.cos(rad) + deltaY * Math.sin(rad)),
+        suffixY: round1(drag.startSuffixY - deltaX * Math.sin(rad) + deltaY * Math.cos(rad)),
+      });
+      return;
+    }
+    if (drag.mode === "suffix-size") {
+      updateElement("age", {
+        suffixSize: Math.round(clamp(drag.startSuffixSize + deltaX + deltaY, 10, 300)),
+      });
+      return;
+    }
 
     // Left / right edge resize
     if (drag.mode === "resize-left" || drag.mode === "resize-right") {
@@ -2082,7 +2404,7 @@ export default function TemplateBuilder() {
       return;
     }
 
-    // Top / bottom edge resize (photo only)
+    // Top / bottom edge resize (photo only; circle mein nahi, oval / rounded / square mein chalta hai)
     if (drag.mode === "resize-top" || drag.mode === "resize-bottom") {
       if (drag.key !== "hero") return;
       const direction = drag.mode === "resize-bottom" ? 1 : -1;
@@ -2159,6 +2481,8 @@ export default function TemplateBuilder() {
 
     const hero = safeElements.hero;
     const isCircle = hero.shape === "circle";
+    // oval bhi "round" crop hai, bas width / height alag hoti hai
+    const isRound = isCircle || hero.shape === "oval";
 
     return {
       fontUrls: [JSON.stringify(fontUrls)],
@@ -2185,8 +2509,8 @@ export default function TemplateBuilder() {
           ? undefined
           : meta.editBorderColor || DEFAULT_EDIT_BORDER_COLOR,
       heroImageConfig: {
-        // renderer reads cropShape === "round" for circle, otherwise treats it as rect
-        cropShape: isCircle ? "round" : "rect",
+        // renderer reads cropShape === "round" for circle / oval, otherwise treats it as rect
+        cropShape: isRound ? "round" : "rect",
         // ratio always follows the real photo box, so the user photo is never stretched
         cropRatio: isCircle
           ? { width: 1, height: 1 }
@@ -2197,6 +2521,17 @@ export default function TemplateBuilder() {
         cropSize: { height: numeric(hero.h, 120), width: numeric(hero.w, 120) },
       },
       templateId: editId || "",
+      ...(buildInviteName(meta)
+        ? {
+            templateName: buildInviteName(meta),
+            nameParts: {
+              themeName: meta.themeName.trim(),
+              ageNumber: meta.ageNumber.trim(),
+              eventName: meta.eventName.trim(),
+              formatType: meta.formatType,
+            },
+          }
+        : {}),
       newConfigs: "{}",
       // Backend update only $sets keys that are sent. In edit mode an empty string is
       // sent when the box is unchecked, otherwise the old "true" would stay forever.
@@ -2234,6 +2569,11 @@ export default function TemplateBuilder() {
       setMessage("Category zaroori hai.");
       return;
     }
+    // naya template: naam zaroori. Purana template: naam bharna start kiya to pura bharo.
+    if ((!editId || meta.themeName.trim() || meta.formatType) && !buildInviteName(meta)) {
+      setMessage("Theme name aur Format type dono bharo.");
+      return;
+    }
     if (templateType === "image" && !backgroundUrl) {
       setMessage("Background image upload karo.");
       return;
@@ -2266,7 +2606,7 @@ export default function TemplateBuilder() {
       }
       if (imageToPreview) {
         const safeName =
-          meta.templateName.trim().replace(/[^\w-]/g, "") ||
+          buildInviteName(meta).replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-") ||
           `${meta.category.trim().toLowerCase().replace(/\s+/g, "-")}-${Date.now()}`;
         const extension = imageToPreview.name.match(/\.[a-z0-9]+$/i)?.[0] || ".webp";
         formData.append("previewImage", imageToPreview, `${safeName}${extension}`);
@@ -2410,9 +2750,32 @@ export default function TemplateBuilder() {
                     ))}
                   </select>
                 </Field>
-                <Field label="Template name (optional)">
-                  <input className="tb-field-input" value={meta.templateName} onChange={(event) => updateMeta("templateName", event.target.value)} placeholder="baptism6" />
+                <Field label="Theme name">
+                  <input className="tb-field-input" value={meta.themeName} onChange={(event) => updateMeta("themeName", event.target.value)} placeholder="Jungle Safari" />
                 </Field>
+                <Field label="Age number (optional)">
+                  <input className="tb-field-input" value={meta.ageNumber} onChange={(event) => updateMeta("ageNumber", event.target.value)} placeholder="1st" />
+                </Field>
+                <Field label="Event name (khali = category)">
+                  <input className="tb-field-input" value={meta.eventName} onChange={(event) => updateMeta("eventName", event.target.value)} placeholder={meta.category} />
+                </Field>
+                <Field label="Format type">
+                  <select className="tb-field-input" value={meta.formatType} onChange={(event) => updateMeta("formatType", event.target.value)}>
+                    <option value="">-- select format type --</option>
+                    {FORMAT_TYPES.map(({ group, options }) => (
+                      <optgroup key={group} label={group}>
+                        {options.map((o) => (
+                          <option key={o} value={o}>{o}</option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                </Field>
+                <div style={{ gridColumn: "1 / -1" }}>
+                  <Field label="Invitation name (auto, yahi save hoga)">
+                    <input className="tb-field-input" readOnly value={buildInviteName(meta)} placeholder="Theme name aur Format type bharo" />
+                  </Field>
+                </div>
                 <Field label="Template width">
                   <NumberField value={size.w} onChange={(value) => setSize((previous) => ({ ...previous, w: value }))} />
                 </Field>
@@ -2803,6 +3166,43 @@ export default function TemplateBuilder() {
                 </div>
               );
             })}
+
+            {selected === "age" && safeElements.age.on && !getCurve("age", safeElements.age) && boxes.ageSuffix && (
+              <div
+                {...dragProps("age", "suffix-move")}
+                title="Pakad ke move karo"
+                style={{
+                  position: "absolute",
+                  left: boxes.ageSuffix.cx - boxes.ageSuffix.w / 2,
+                  top: boxes.ageSuffix.cy - boxes.ageSuffix.h / 2,
+                  width: boxes.ageSuffix.w,
+                  height: boxes.ageSuffix.h,
+                  zIndex: 30,
+                  cursor: "move",
+                  touchAction: "none",
+                  outline: "1.5px solid #2563eb",
+                  background: "rgba(37, 99, 235, .08)",
+                }}
+              >
+                <div
+                  {...dragProps("age", "suffix-size")}
+                  title="Kheench ke chhota / bada karo"
+                  style={{
+                    position: "absolute",
+                    right: -14,
+                    bottom: -14,
+                    width: 14,
+                    height: 14,
+                    borderRadius: "50%",
+                    background: "#2563eb",
+                    border: "2px solid #fff",
+                    boxSizing: "border-box",
+                    cursor: "nwse-resize",
+                    touchAction: "none",
+                  }}
+                />
+              </div>
+            )}
           </div>
 
           <div className="tb-preview-size">
