@@ -1435,7 +1435,7 @@ const PhotoEditor = ({ element, onChange, onReset }) => {
       {!isRound && (
         <>
           <div className="tb-editor-section-title">
-            Corners alag alag (pehle "sab corners" bharo, phir jo corner alag chahiye sirf wahi badlo)
+            Corners alag alag (pehle &quot;sab corners&quot; bharo, phir jo corner alag chahiye sirf wahi badlo)
           </div>
           <div style={styles.grid}>
             {n("Top-left radius (px)", "radiusTL")}
@@ -1469,7 +1469,7 @@ const PhotoEditor = ({ element, onChange, onReset }) => {
         />
       </Field>
       <div className="tb-message" style={{ margin: 0 }}>
-        Format: <code>x y blur spread color</code>. Multiple shadows comma se alag karo. "box-shadow:" prefix ya ";" paste karoge to bhi chalega. <code>inset</code> shadow photo ke andar nahi dikhega (image uske upar hoti hai).
+        Format: <code>x y blur spread color</code>. Multiple shadows comma se alag karo. &quot;box-shadow:&quot; prefix ya &quot;;&quot; paste karoge to bhi chalega. <code>inset</code> shadow photo ke andar nahi dikhega (image uske upar hoti hai).
       </div>
 
       <button type="button" className="tb-action-button" style={styles.button} onClick={onReset}>
