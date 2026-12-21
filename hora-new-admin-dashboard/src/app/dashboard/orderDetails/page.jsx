@@ -20,17 +20,25 @@ import CallChecklist from '../../component/CallChecklist'
 import CommonPopup from "../../component/CommonPopup"
 import {saveOrderDriveLinks, inclusionToApiKeyMap, apiKeyToInclusionMap} from './drivelinkService';
 import { FaTrash } from "react-icons/fa";
-import { buildOrderListRequest } from "../../../utils/orderListHelper";
+import { buildOrderListRequest, ORDER_TYPE_IDS } from "../../../utils/orderListHelper";
 
 const OrderList = () => {
   const [orders, setOrders] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPage, setTotalPage] = useState(0);
-  // Count cards shown left of "Download Report":
-  //  - totalOrderCount: all orders matching the current filters (from the table API's total_item)
-  //  - todayOrderCount: orders created today matching the other filters (see fetchTodayTotals)
-  const [todayOrderCount, setTodayOrderCount] = useState(0);
-  const [totalOrderCount, setTotalOrderCount] = useState(0);
+  // Count cards shown left of "Download Report" (all for orders created today, see fetchTodayTotals):
+  //  - total: all orders (Active + Inactive)      - active: Active orders only
+  //  - assigned / unassigned: Active orders with / without a supplier
+  //  - byType: Active orders per order type id (see ORDER_TYPE_IDS)
+  //  - lost: "Lost Orders (by Supp.)" (same as the Payment Status filter option)
+  const [todayCounts, setTodayCounts] = useState({
+    total: 0,
+    active: 0,
+    assigned: 0,
+    unassigned: 0,
+    byType: {},
+    lost: 0,
+  });
   // const [setTotalItems] = useState(0);
   const itemsPerPage = 10;
   const [searchTerm, setSearchTerm] = useState("");
@@ -149,9 +157,7 @@ const [order, setOrder] = useState(null);
             data.data.paginate.total_item / itemsPerPage
           );
           setTotalPage(totalPages);
-          setTotalOrderCount(data.data.paginate.total_item || 0);
         } else {
-          setTotalOrderCount(0);
           // No orders found, show an alert with a message
           setOrders("");
           setTotalPage("");
@@ -167,15 +173,18 @@ const [order, setOrder] = useState(null);
     }
   };
 
-  // "Today's Orders" count.
+  // Today's order counts shown in the cards.
   // Same API and filters as the table (via buildOrderListRequest), but createdAt is
-  // always today (the "Created At" filter does not affect it) and per_page is 1,
-  // because only paginate.total_item (the count) is needed. Re-runs whenever a filter changes.
+  // always today (the "Created At" filter does not affect it).
+  //  1) All of today's orders are fetched in one request (per_page 1000) and counted here:
+  //     Active = order.status === 1, Assigned = has a supplier (order.toId, same as the
+  //     table's Supplier column), type = order.type.
+  //  2) Lost orders come from a second request using the "lostOrders" filter (count only).
+  // Re-runs whenever a filter changes.
   const fetchTodayTotals = async () => {
     const url = `${BASE_URL}${ADMIN_ORDER_LIST}`;
 
-    const requestData = buildOrderListRequest({
-      perPage: 1,
+    const todayFilters = {
       orderId: searchTerm,
       orderStatus: selectedOrderStatus,
       activeStatus: selectedActiveStatus,
@@ -187,9 +196,9 @@ const [order, setOrder] = useState(null);
       driveStatus: selectedDriveStatus,
       emergencyStatus: emeregencyStatus,
       photographyLocation: selectedPhotographyLocation,
-    });
+    };
 
-    try {
+    const postOrderList = async (requestData) => {
       const response = await fetch(url, {
         method: "POST",
         headers: {
@@ -197,11 +206,33 @@ const [order, setOrder] = useState(null);
         },
         body: JSON.stringify(requestData),
       });
+      return response.status === 200 ? response.json() : null;
+    };
 
-      if (response.status === 200) {
-        const data = await response.json();
-        setTodayOrderCount(data?.data?.paginate?.total_item || 0);
-      }
+    try {
+      const [todayData, lostData] = await Promise.all([
+        postOrderList(buildOrderListRequest({ ...todayFilters, perPage: 1000 })),
+        postOrderList(
+          buildOrderListRequest({ ...todayFilters, perPage: 1, emergencyStatus: "lostOrders" })
+        ),
+      ]);
+
+      const todayOrders = todayData?.data?.order || [];
+      const activeOrders = todayOrders.filter((order) => order.status === 1);
+      const assigned = activeOrders.filter((order) => order.toId).length;
+      const byType = {};
+      Object.values(ORDER_TYPE_IDS).forEach((typeId) => {
+        byType[typeId] = activeOrders.filter((order) => order.type === typeId).length;
+      });
+
+      setTodayCounts({
+        total: todayData?.data?.paginate?.total_item || 0,
+        active: activeOrders.length,
+        assigned,
+        unassigned: activeOrders.length - assigned,
+        byType,
+        lost: lostData?.data?.paginate?.total_item || 0,
+      });
     } catch (error) {
       console.error("Error fetching today's orders:", error);
     }
@@ -1172,20 +1203,37 @@ useEffect(() => {
               </button>
             </div>
           </div>
-          {/* Total / Today order counts on the left, Download Report in the centre */}
+          {/* Order counts on the left, Download Report on the right */}
           <div className="order-count-bar">
             <div className="order-count-group">
               <div className="order-count-item">
                 <div className="label_new">Total Orders</div>
-                <div className="order-count-value">{totalOrderCount}</div>
+                <div className="order-count-value">{todayCounts.total}</div>
               </div>
               <div className="order-count-item">
-                <div className="label_new">Today&apos;s Orders</div>
-                <div className="order-count-value">{todayOrderCount}</div>
+                <div className="label_new">Active Orders</div>
+                <div className="order-count-value">{todayCounts.active}</div>
+              </div>
+              <div className="order-count-item count-assigned">
+                <div className="label_new">Assigned</div>
+                <div className="order-count-value">{todayCounts.assigned}</div>
+              </div>
+              <div className="order-count-item count-unassigned">
+                <div className="label_new">Unassigned</div>
+                <div className="order-count-value">{todayCounts.unassigned}</div>
+              </div>
+              {Object.entries(ORDER_TYPE_IDS).map(([typeName, typeId]) => (
+                <div className="order-count-item" key={typeId}>
+                  <div className="label_new">{typeName}</div>
+                  <div className="order-count-value">{todayCounts.byType[typeId] || 0}</div>
+                </div>
+              ))}
+              <div className="order-count-item count-unassigned">
+                <div className="label_new">Lost Orders</div>
+                <div className="order-count-value">{todayCounts.lost}</div>
               </div>
             </div>
             <DownloadCSVFile />
-            <div />
           </div>
         </div>
 

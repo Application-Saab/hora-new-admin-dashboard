@@ -1155,23 +1155,59 @@ display: flex;
   border-radius: 5px;
   font-size: 13px;
 }
-/* Total Orders / Today's Orders counts: left of Download Report (see order-count-bar in page.jsx) */
+/* Today's order counts (Total / Active / Assigned / Unassigned / each order type / Lost) on the left,
+   Download Report on the right, always in ONE row (see order-count-bar in page.jsx).
+   On narrow screens the counts box scrolls sideways instead of wrapping. */
 .order-count-bar {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 24px;
+  display: flex;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 16px;
+  margin-top: 12px;
 }
 
+/* One box holding all the counts in a single row; each cell draws its right divider with a
+   box-shadow, which the box's overflow clips on the outer edge */
 .order-count-group {
-  display: flex;
-  align-items: center;
-  gap: 28px;
-  justify-self: start;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(84px, 1fr);
+  background-color: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  overflow-x: auto;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+}
+
+.order-count-item {
+  padding: 10px 8px;
+  text-align: center;
+  white-space: nowrap;
+  box-shadow: 1px 0 0 #e5e7eb;
 }
 
 .order-count-value {
-  font-size: 16px;
-  font-weight: 600;
+  margin-top: 2px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
   color: #0d0d0d;
+}
+
+/* Same colours as the Assigned / Not Assigned buttons in the table */
+.order-count-item.count-assigned .order-count-value {
+  color: #16a34a;
+}
+
+.order-count-item.count-unassigned .order-count-value {
+  color: #dc2626;
+}
+
+/* Download Report button (DownloadCSVFile) sits at the right, centred vertically */
+.order-count-bar .report-downloader {
+  flex: 0 0 auto;
+  padding: 0;
+  align-items: center;
 }

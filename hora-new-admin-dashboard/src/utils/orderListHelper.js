@@ -1,10 +1,11 @@
-// Order type label (as shown in the Order Type dropdown) -> API type id
-const ORDER_TYPE_IDS = {
+// Order type label (as shown in the Order Type dropdown) -> API type id.
+// Exported so the Order Details count cards can list every order type (in this order).
+export const ORDER_TYPE_IDS = {
   Decoration: 1,
+  Photography: 8,
   Chef: 2,
   "Food Delivery": 6,
   "Live Catering": 7,
-  Photography: 8,
   Boosters: 9,
 };
 
