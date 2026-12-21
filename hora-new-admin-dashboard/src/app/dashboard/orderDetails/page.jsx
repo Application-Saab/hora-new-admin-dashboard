@@ -20,11 +20,17 @@ import CallChecklist from '../../component/CallChecklist'
 import CommonPopup from "../../component/CommonPopup"
 import {saveOrderDriveLinks, inclusionToApiKeyMap, apiKeyToInclusionMap} from './drivelinkService';
 import { FaTrash } from "react-icons/fa";
+import { buildOrderListRequest } from "../../../utils/orderListHelper";
 
 const OrderList = () => {
   const [orders, setOrders] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPage, setTotalPage] = useState(0);
+  // Count cards shown left of "Download Report":
+  //  - totalOrderCount: all orders matching the current filters (from the table API's total_item)
+  //  - todayOrderCount: orders created today matching the other filters (see fetchTodayTotals)
+  const [todayOrderCount, setTodayOrderCount] = useState(0);
+  const [totalOrderCount, setTotalOrderCount] = useState(0);
   // const [setTotalItems] = useState(0);
   const itemsPerPage = 10;
   const [searchTerm, setSearchTerm] = useState("");
@@ -103,62 +109,23 @@ const [order, setOrder] = useState(null);
     selectedPhotographyLocation = "",
     // emergencyOrderStatus = "",
   ) => {
-    // Handle orderType mapping
-    let typeId;
-    switch (orderType) {
-      case "Decoration":
-        typeId = 1;
-        break;
-      case "Chef":
-        typeId = 2;
-        break;
-      case "Food Delivery":
-        typeId = 6;
-        break;
-      case "Live Catering":
-        typeId = 7;
-        break;
-      case "Photography":
-        typeId = 8;
-        break;
-      case "Boosters":
-        typeId = 9;
-        break;
-      default:
-        typeId = null; // or another default value if needed
-    }
-
     const url = `${BASE_URL}${ADMIN_ORDER_LIST}`;
 
-    // `newId` calculation - update this based on actual use case, or use `orderId` directly if needed
-    let filteredId = Math.abs(orderId - 10800); // Confirm if this is needed or if `orderId` should be used as is
-    // Prepare requestData
-    console.log(Number(orderstatus));
-    let requestData = {
-      page: page,
-      per_page: itemsPerPage,
-      order_id: orderId.length > 0 ? filteredId : "", // `match orderId`
-      order_status:
-        Number(orderstatus) === 0 || Number(orderstatus)
-          ? Number(orderstatus)
-          : "", // 'match OrderStatus'
-      status:
-        Number(activeStatus) === 0 || Number(activeStatus) === 1
-          ? Number(activeStatus)
-          : "",
-        type: orderType === "Custom Product" ? "" : typeId || "",
-        customProduct: orderType === "Custom Product",
-      order_locality: orderCity || "",
-      order_date: selectedDate || "",
-      phone_no: selectedOfflineNum || "",
-      // online_phone_no :selectedOfflineNum || "",
-      createdAt: createdAtDate || "",
-      driveLinkStatus: driveStatus || "",
-      emergencyOrderStatus: emeregencyStatus || "",
-      photographyLocation: selectedPhotographyLocation
-        ? [selectedPhotographyLocation]
-        : [],
-    };
+    const requestData = buildOrderListRequest({
+      page,
+      perPage: itemsPerPage,
+      orderId,
+      orderStatus: orderstatus,
+      activeStatus,
+      orderType,
+      orderCity,
+      orderDate: selectedDate,
+      phoneNo: selectedOfflineNum,
+      createdAt: createdAtDate,
+      driveStatus,
+      emergencyStatus: emeregencyStatus,
+      photographyLocation: selectedPhotographyLocation,
+    });
 
     console.log(requestData);
 
@@ -182,7 +149,9 @@ const [order, setOrder] = useState(null);
             data.data.paginate.total_item / itemsPerPage
           );
           setTotalPage(totalPages);
+          setTotalOrderCount(data.data.paginate.total_item || 0);
         } else {
+          setTotalOrderCount(0);
           // No orders found, show an alert with a message
           setOrders("");
           setTotalPage("");
@@ -197,6 +166,62 @@ const [order, setOrder] = useState(null);
       console.log("filan");
     }
   };
+
+  // "Today's Orders" count.
+  // Same API and filters as the table (via buildOrderListRequest), but createdAt is
+  // always today (the "Created At" filter does not affect it) and per_page is 1,
+  // because only paginate.total_item (the count) is needed. Re-runs whenever a filter changes.
+  const fetchTodayTotals = async () => {
+    const url = `${BASE_URL}${ADMIN_ORDER_LIST}`;
+
+    const requestData = buildOrderListRequest({
+      perPage: 1,
+      orderId: searchTerm,
+      orderStatus: selectedOrderStatus,
+      activeStatus: selectedActiveStatus,
+      orderType: selectedOrderType,
+      orderCity: selectedCity,
+      orderDate: selectedDate,
+      phoneNo: selectedPhoneNumber,
+      createdAt: new Date().toLocaleDateString("en-CA"), // today as yyyy-mm-dd
+      driveStatus: selectedDriveStatus,
+      emergencyStatus: emeregencyStatus,
+      photographyLocation: selectedPhotographyLocation,
+    });
+
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(requestData),
+      });
+
+      if (response.status === 200) {
+        const data = await response.json();
+        setTodayOrderCount(data?.data?.paginate?.total_item || 0);
+      }
+    } catch (error) {
+      console.error("Error fetching today's orders:", error);
+    }
+  };
+
+  useEffect(() => {
+    fetchTodayTotals();
+  }, [
+    refetchData,
+    searchTerm,
+    selectedOrderStatus,
+    selectedActiveStatus,
+    selectedOrderType,
+    selectedCity,
+    selectedDate,
+    selectedPhoneNumber,
+    selectedDriveStatus,
+    emeregencyStatus,
+    selectedPhotographyLocation,
+  ]);
 
   useEffect(() => {
     fetchOrders(
@@ -1147,7 +1172,21 @@ useEffect(() => {
               </button>
             </div>
           </div>
-          <DownloadCSVFile />
+          {/* Total / Today order counts on the left, Download Report in the centre */}
+          <div className="order-count-bar">
+            <div className="order-count-group">
+              <div className="order-count-item">
+                <div className="label_new">Total Orders</div>
+                <div className="order-count-value">{totalOrderCount}</div>
+              </div>
+              <div className="order-count-item">
+                <div className="label_new">Today&apos;s Orders</div>
+                <div className="order-count-value">{todayOrderCount}</div>
+              </div>
+            </div>
+            <DownloadCSVFile />
+            <div />
+          </div>
         </div>
 
         <div className="orders-box">

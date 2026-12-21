@@ -1155,3 +1155,23 @@ display: flex;
   border-radius: 5px;
   font-size: 13px;
 }
+/* Total Orders / Today's Orders counts: left of Download Report (see order-count-bar in page.jsx) */
+.order-count-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 24px;
+}
+
+.order-count-group {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  justify-self: start;
+}
+
+.order-count-value {
+  font-size: 16px;
+  font-weight: 600;
+  color: #0d0d0d;
+}
