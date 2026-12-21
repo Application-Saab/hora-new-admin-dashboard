@@ -22,9 +22,8 @@ const formatEventDate = (iso) =>
 
 const shortId = (id) => (id ? `${id.slice(0, 8)}…` : "—");
 
-// "IN" → "🇮🇳 India". Country comes from the visitor's IP (backend).
+// "IN" → "India". Country comes from the visitor's IP address (backend).
 const countryNames = typeof Intl !== "undefined" && Intl.DisplayNames ? new Intl.DisplayNames(["en"], { type: "region" }) : null;
-const flag = (code) => String.fromCodePoint(...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
 const countryName = (code) => {
   if (!code) return "";
   try {
@@ -33,7 +32,8 @@ const countryName = (code) => {
     return code;
   }
 };
-const formatCountry = (code) => (code ? `${flag(code)} ${countryName(code)}` : "—");
+// Name only: Windows shows flag emojis as letters ("US United States").
+const formatCountry = (code) => (code ? countryName(code) : "—");
 
 // One row per capsule; a visitor without capsules gets one row. When the
 // search matched an event name or short code (not the visitor's email or
@@ -226,7 +226,7 @@ export default function SnapCapsulePage() {
                       <CopyButton text={user.visitorId} label="Copy visitor ID" />
                     </span>
                   </td>
-                  <td className="sc-nowrap">{formatCountry(user.country)}</td>
+                  <td className="sc-nowrap" title={user.country || ""}>{formatCountry(user.country)}</td>
                   <td className="sc-nowrap">{formatDateTime(user.lastSeenAt)}</td>
                   <td className="sc-nowrap">{formatDateTime(user.firstSeenAt)}</td>
                   <td>{user.visits || "—"}</td>
