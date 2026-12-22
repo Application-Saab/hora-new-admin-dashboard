@@ -1156,41 +1156,56 @@ display: flex;
   font-size: 13px;
 }
 /* Today's order counts (Total / Active / Assigned / Unassigned / each order type / Lost) on the left,
-   Download Report on the right, always in ONE row (see order-count-bar in page.jsx).
-   On narrow screens the counts box scrolls sideways instead of wrapping. */
+   Download Report on the right (see order-count-bar in page.jsx).
+   Responsive (no scrollbar anywhere):
+   - > 1100px : 11 equal cells in ONE row + Download Report on the right; label/number fonts scale with the screen (clamp)
+   - <= 1100px: Download Report moves below, the 11 cells still share one full-width row
+   - <= 768px : cells wrap into several rows (a single row cannot fit on a phone) */
 .order-count-bar {
   display: flex;
   align-items: stretch;
   flex-wrap: nowrap;
   gap: 16px;
   margin-top: 12px;
+  font-family: 'Inter', sans-serif;
 }
 
-/* One box holding all the counts in a single row; each cell draws its right divider with a
-   box-shadow, which the box's overflow clips on the outer edge */
+/* One box holding all the counts; each cell draws its right divider with a
+   box-shadow, which the box's overflow:hidden clips on the outer edge */
 .order-count-group {
   flex: 1 1 auto;
   min-width: 0;
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(84px, 1fr);
+  grid-auto-columns: minmax(0, 1fr);
   background-color: #f9fafb;
   border: 1px solid #e5e7eb;
   border-radius: 8px;
-  overflow-x: auto;
+  overflow: hidden;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
 }
 
 .order-count-item {
-  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 10px 4px;
   text-align: center;
-  white-space: nowrap;
   box-shadow: 1px 0 0 #e5e7eb;
 }
 
+.order-count-item .label_new {
+  font-size: clamp(7.5px, 0.62vw, 10px);
+  letter-spacing: 0.2px;
+  line-height: 1.25;
+  white-space: nowrap; /* labels stay on one line so all cells line up */
+}
+
 .order-count-value {
-  margin-top: 2px;
-  font-size: 20px;
+  margin-top: 3px;
+  font-size: clamp(16px, 1.5vw, 24px);
   font-weight: 700;
   line-height: 1.2;
   color: #0d0d0d;
@@ -1210,4 +1225,34 @@ display: flex;
   flex: 0 0 auto;
   padding: 0;
   align-items: center;
+}
+
+@media (max-width: 1100px) {
+  .order-count-bar {
+    flex-wrap: wrap;
+  }
+  .order-count-group,
+  .order-count-bar .report-downloader {
+    flex: 1 1 100%;
+  }
+  .order-count-bar .download-btn {
+    width: 100%;
+  }
+}
+
+@media (max-width: 768px) {
+  .order-count-group {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  }
+  .order-count-item {
+    padding: 10px 6px;
+    box-shadow: 1px 0 0 #e5e7eb, 0 1px 0 #e5e7eb;
+  }
+  .order-count-item .label_new {
+    font-size: 9px;
+  }
+  .order-count-value {
+    font-size: 18px;
+  }
 }

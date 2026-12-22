@@ -26,7 +26,7 @@ const OrderList = () => {
   const [orders, setOrders] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPage, setTotalPage] = useState(0);
-  // Count cards shown left of "Download Report" (all for orders created today, see fetchTodayTotals):
+  // Count cards shown left of "Download Report" (orders created today by default, see fetchTodayTotals):
   //  - total: all orders (Active + Inactive)      - active: Active orders only
   //  - assigned / unassigned: Active orders with / without a supplier
   //  - byType: Active orders per order type id (see ORDER_TYPE_IDS)
@@ -175,7 +175,8 @@ const [order, setOrder] = useState(null);
 
   // Today's order counts shown in the cards.
   // Same API and filters as the table (via buildOrderListRequest), but createdAt is
-  // always today (the "Created At" filter does not affect it).
+  // today by default. If the "Created At" filter is set that date is used, and if only the
+  // "Fulfillment Date" filter is set the cards cover that fulfillment date (any created date).
   //  1) All of today's orders are fetched in one request (per_page 1000) and counted here:
   //     Active = order.status === 1, Assigned = has a supplier (order.toId, same as the
   //     table's Supplier column), type = order.type.
@@ -192,7 +193,7 @@ const [order, setOrder] = useState(null);
       orderCity: selectedCity,
       orderDate: selectedDate,
       phoneNo: selectedPhoneNumber,
-      createdAt: new Date().toLocaleDateString("en-CA"), // today as yyyy-mm-dd
+      createdAt: createdAtDate || (selectedDate ? "" : new Date().toLocaleDateString("en-CA")), // default: today (yyyy-mm-dd)
       driveStatus: selectedDriveStatus,
       emergencyStatus: emeregencyStatus,
       photographyLocation: selectedPhotographyLocation,
@@ -249,6 +250,7 @@ const [order, setOrder] = useState(null);
     selectedCity,
     selectedDate,
     selectedPhoneNumber,
+    createdAtDate,
     selectedDriveStatus,
     emeregencyStatus,
     selectedPhotographyLocation,
