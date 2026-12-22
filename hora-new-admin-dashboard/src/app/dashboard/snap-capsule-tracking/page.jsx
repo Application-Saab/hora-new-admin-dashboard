@@ -14,7 +14,7 @@ const EXPORT_LIMIT = 2000;
 
 const formatDateTime = (value) =>
   value
-    ? new Date(value).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
+    ? new Date(value).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })
     : "—";
 
 const formatEventDate = (iso) =>
@@ -121,9 +121,12 @@ export default function SnapCapsulePage() {
         Email: user.email || "",
         "Visitor ID": user.visitorId,
         Country: countryName(user.country),
-        "First Visit": user.firstSeenAt ? new Date(user.firstSeenAt).toLocaleString("en-IN") : "",
-        "Last Visit": user.lastSeenAt ? new Date(user.lastSeenAt).toLocaleString("en-IN") : "",
+        "Day (IST)": user.day || "",
+        "Last Visit": user.lastSeenAt ? new Date(user.lastSeenAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "",
+        "First Visit": user.firstSeenAt ? new Date(user.firstSeenAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "",
         Visits: user.visits || 0,
+        "First Seen": user.visitorFirstSeenAt ? new Date(user.visitorFirstSeenAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "",
+        "Total Visits": user.totalVisits || 0,
         "Event Name": capsule ? capsule.eventName : "",
         "Event Date": capsule ? capsule.eventDate || "" : "",
         "Web Link": capsule ? capsule.webLink : "",
@@ -188,8 +191,9 @@ export default function SnapCapsulePage() {
           </button>
         </div>
         <p className="sc-muted sc-small">
-          Search by email, event name, short code or visitor ID. Pick dates and press Submit to filter by the visitor&apos;s last visit. Most recent
-          visitors first.
+          One row per visitor per day (IST), latest activity first. A visitor back on the same day updates that row (a new visit
+          after 30 minutes without activity); the next day gets a new row. First Seen is the visitor&apos;s very first visit. Search by
+          email, event name, short code or visitor ID; pick days and press Submit to filter.
         </p>
         {dateError ? <p className="sc-error">{dateError}</p> : null}
 
@@ -205,6 +209,7 @@ export default function SnapCapsulePage() {
                 <th>Last Visit</th>
                 <th>First Visit</th>
                 <th>Visits</th>
+                <th>First Seen</th>
                 <th>Event Name</th>
                 <th>Event Date</th>
                 <th>Web Link</th>
@@ -215,7 +220,7 @@ export default function SnapCapsulePage() {
             </thead>
             <tbody>
               {rows.map(({ user, capsule }, i) => (
-                <tr key={`${user.visitorId}-${capsule ? capsule.folderId : "none"}`}>
+                <tr key={`${user.visitorId}-${user.day || ""}-${capsule ? capsule.folderId : "none"}`}>
                   <td>{(page - 1) * PAGE_SIZE + i + 1}</td>
                   <td>{user.email || <span className="sc-muted">Not logged in</span>}</td>
                   <td>
@@ -230,6 +235,7 @@ export default function SnapCapsulePage() {
                   <td className="sc-nowrap">{formatDateTime(user.lastSeenAt)}</td>
                   <td className="sc-nowrap">{formatDateTime(user.firstSeenAt)}</td>
                   <td>{user.visits || "—"}</td>
+                  <td className="sc-nowrap">{formatDateTime(user.visitorFirstSeenAt)}</td>
                   {capsule ? (
                     <>
                       <td className="sc-strong">{capsule.eventName}</td>
@@ -254,7 +260,7 @@ export default function SnapCapsulePage() {
         </div>
 
         <div className="sc-pager">
-          <span className="sc-muted">{result.total} visitors</span>
+          <span className="sc-muted">{result.total} {result.total === 1 ? "row" : "rows"} (one per visitor per day)</span>
           <button type="button" className="sc-button sc-button-light" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>
             ‹ Previous
           </button>
