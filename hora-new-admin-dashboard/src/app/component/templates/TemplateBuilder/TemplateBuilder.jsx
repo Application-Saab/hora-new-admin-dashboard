@@ -17,6 +17,7 @@ import {
   UPDATE_TEMPLATE_ENDPOINT,
   TEMPLATE_ASSESTS_URL_BASE,
 } from "@/utils/apiconstant";
+import VideoTimeline from "../VideoTimeline";
 import "./TemplateBuilder.css";
 
 /* ------------------------------------------------------------------
@@ -940,7 +941,7 @@ const buildJs = (els, sep = "", W = 377) => {
   const rows = [];
 
   if (els.name.on) {
-    rows.push(`<div class="name editable editborder" data-field="name" style="font-size:{{nameFontSize}}px;top:{{namePosition}}px;">${curveWrap("name", els.name, "{{name}}", W)}</div>`);
+    rows.push(`<div class="name editable editborder" data-field="name" style="font-size:{{nameFontSize}}px;top:{{namePosition}}px;">${curveWrap("name", els.name, `{{name}}${els.name.suffix || ""}`, W)}</div>`);
   }
   if (els.name2.on) {
     rows.push(`<div class="name2 editable editborder" data-field="name2" style="font-size:{{name2FontSize}}px;top:{{name2Position}}px;">${curveWrap("name2", els.name2, "{{name2}}", W)}</div>`);
@@ -1222,6 +1223,16 @@ const TextEditor = ({ elementKey, element, onChange, onReset }) => {
         </Field>
       )}
 
+      {elementKey === "name" && (
+        <Field label="Name ke baad fixed text (jaise: ’s)">
+          <input
+            className="tb-field-input"
+            value={element.suffix ?? ""}
+            onChange={(event) => onChange({ suffix: event.target.value })}
+          />
+        </Field>
+      )}
+
       {elementKey === "time" && (
         <Field label="Time prefix">
           <input
@@ -1435,7 +1446,7 @@ const PhotoEditor = ({ element, onChange, onReset }) => {
       {!isRound && (
         <>
           <div className="tb-editor-section-title">
-            Corners alag alag (pehle &quot;sab corners&quot; bharo, phir jo corner alag chahiye sirf wahi badlo)
+            Corners alag alag (pehle "sab corners" bharo, phir jo corner alag chahiye sirf wahi badlo)
           </div>
           <div style={styles.grid}>
             {n("Top-left radius (px)", "radiusTL")}
@@ -1469,7 +1480,7 @@ const PhotoEditor = ({ element, onChange, onReset }) => {
         />
       </Field>
       <div className="tb-message" style={{ margin: 0 }}>
-        Format: <code>x y blur spread color</code>. Multiple shadows comma se alag karo. &quot;box-shadow:&quot; prefix ya &quot;;&quot; paste karoge to bhi chalega. <code>inset</code> shadow photo ke andar nahi dikhega (image uske upar hoti hai).
+        Format: <code>x y blur spread color</code>. Multiple shadows comma se alag karo. "box-shadow:" prefix ya ";" paste karoge to bhi chalega. <code>inset</code> shadow photo ke andar nahi dikhega (image uske upar hoti hai).
       </div>
 
       <button type="button" className="tb-action-button" style={styles.button} onClick={onReset}>
@@ -1635,6 +1646,29 @@ const buildVideoCandidates = (template, videoName) => {
   return [...new Set(list)];
 };
 
+/* ------------------------------------------------------------------
+   VIDEO TEXT TIMING (sirf video template)
+   Har element ka showAt / hideAt (seconds) cssCode mein save hota hai:
+   .name { --show-at: 27; --hide-at: 0; }   (0 = koi limit nahi)
+------------------------------------------------------------------- */
+const buildTimingCss = (els) =>
+  Object.entries(CLASS_MAP)
+    .map(([key, selector]) => {
+      const show = numeric(els[key]?.showAt, 0);
+      const hide = numeric(els[key]?.hideAt, 0);
+      if (!els[key]?.on || (!show && !hide)) return "";
+      return `${selector} { --show-at: ${show}; --hide-at: ${hide}; }`;
+    })
+    .filter(Boolean)
+    .join("\n");
+
+const readTiming = (css, selector) => {
+  const hit = css.match(
+    new RegExp(`\\${selector}\\s*\\{\\s*--show-at:\\s*([\\d.]+);\\s*--hide-at:\\s*([\\d.]+);`)
+  );
+  return { showAt: Number(hit?.[1]) || "", hideAt: Number(hit?.[2]) || "" };
+};
+
 const configsToBuilderState = (template) => {
   const cfg = template?.configs || {};
   const info = cfg.templateinfo || {};
@@ -1684,6 +1718,11 @@ const configsToBuilderState = (template) => {
     if (key === "time") {
       const prefix = js.match(/data-field="time"[^>]*>(?:<svg[\s\S]*?<textPath[^>]*>)?([^{<]*)\{\{time\}\}/);
       if (prefix) patch.prefix = prefix[1];
+    }
+
+    if (key === "name") {
+      const hit = js.match(/data-field="name"[^>]*>(?:<svg[\s\S]*?<textPath[^>]*>)?\{\{name\}\}([^<]*)/);
+      if (hit) patch.suffix = hit[1];
     }
 
     // AGE: prefix / suffix are read back from the saved jsCode
@@ -1758,6 +1797,10 @@ const configsToBuilderState = (template) => {
   const heroShadow = getProp(heroBlock, "box-shadow");
   if (heroShadow) heroPatch.boxShadow = unscaleShadow(heroShadow);
   elements.hero = { ...elements.hero, ...heroPatch };
+
+  Object.entries(CLASS_MAP).forEach(([key, selector]) =>
+    Object.assign(elements[key], readTiming(css, selector))
+  );
 
   const categoryName =
     typeof template.category === "string"
@@ -1841,6 +1884,7 @@ export default function TemplateBuilder() {
   const [previewVideoUrl, setPreviewVideoUrl] = useState(""); // reference video shown above the live preview
   const [previewVideoKey, setPreviewVideoKey] = useState(0); // changing this clears the preview video input
 
+
   const router = useRouter();
   const pathname = usePathname() || "";
   const listRoute = pathname.replace(/\/+$/, "").replace(/\/template-builder$/, "") || "/";
@@ -1852,6 +1896,36 @@ export default function TemplateBuilder() {
   const dragRef = useRef(null);
   const pointerRef = useRef({ x: 0, y: 0 });
   const rafRef = useRef(0);
+  const videoRef = useRef(null); // background video
+
+  // Video template: video ke time ke hisaab se preview mein text dikhao / chhupao
+  useEffect(() => {
+    if (templateType !== "video") return undefined;
+    const root = stageRef.current;
+    const all = Object.values(CLASS_MAP).join(",");
+    let frame;
+    const tick = () => {
+      const video = videoRef.current;
+      const t = video?.currentTime || 0;
+      Object.entries(CLASS_MAP).forEach(([key, selector]) => {
+        const node = root?.querySelector(selector);
+        if (!node) return;
+        const css = window.getComputedStyle(node);
+        const show = parseFloat(css.getPropertyValue("--show-at")) || 0;
+        const hide = parseFloat(css.getPropertyValue("--hide-at")) || 0;
+        const visibility = !video || (t >= show && (!hide || t < hide)) ? "" : "hidden";
+        node.style.visibility = visibility;
+        // text ke saath uska edit border (dashed box) bhi chhupe / dikhe
+        root.querySelectorAll(`[data-overlay="${key}"]`).forEach((box) => (box.style.visibility = visibility));
+      });
+      frame = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => {
+      cancelAnimationFrame(frame);
+      root?.querySelectorAll(`${all}, [data-overlay]`).forEach((node) => (node.style.visibility = ""));
+    };
+  }, [templateType]);
 
   useEffect(() => {
     const node = asideRef.current;
@@ -2004,10 +2078,10 @@ export default function TemplateBuilder() {
   );
 
   const fontUrls = useMemo(() => FONT_URLS(safeElements), [safeElements]);
-  const cssCode = useMemo(
-    () => buildCss(safeElements, dateSep, meta.timeCase),
-    [safeElements, dateSep, meta.timeCase]
-  );
+  const cssCode = useMemo(() => {
+    const base = buildCss(safeElements, dateSep, meta.timeCase);
+    return templateType === "video" ? `${base}\n${buildTimingCss(safeElements)}` : base;
+  }, [safeElements, dateSep, meta.timeCase, templateType]);
   const jsCode = useMemo(() => buildJs(safeElements, dateSep, W), [safeElements, dateSep, W]);
   // --s is set on the preview container, so no manual scaling is needed here
   const previewCss = useMemo(() => scopeCss(cssCode, ".tb-preview"), [cssCode]);
@@ -2089,7 +2163,8 @@ export default function TemplateBuilder() {
   const handlePreviewFile = (event) => {
     const file = event.target.files?.[0] || null;
     setPreviewFile(file);
-    if (file) setPreviewUrl(URL.createObjectURL(file));
+    if (!file) return;
+    setPreviewUrl(URL.createObjectURL(file));
   };
 
   const handleBackgroundVideo = (event) => {
@@ -2338,7 +2413,14 @@ export default function TemplateBuilder() {
     setSelected(key);
 
     const el = safeElements[key];
+    // corner resize ke liye: box ka centre aur height (drag shuru hote waqt)
+    const box = mode === "scale" ? event.currentTarget.parentElement : null;
+    const rect = box?.getBoundingClientRect();
     dragRef.current = {
+      cx: rect ? rect.left + rect.width / 2 : 0,
+      cy: rect ? rect.top + rect.height / 2 : 0,
+      boxH: box?.offsetHeight || 0,
+      startSize: numeric(el.size, TEXT_DEFAULTS[key]?.[0] || 20),
       key,
       mode,
       startX: event.clientX,
@@ -2374,6 +2456,35 @@ export default function TemplateBuilder() {
       updateElement("age", {
         suffixSize: Math.round(clamp(drag.startSuffixSize + deltaX + deltaY, 10, 300)),
       });
+      return;
+    }
+
+    // Corner handle (Canva jaisa): centre se door = bada, paas = chhota
+    if (drag.mode === "scale") {
+      const from = Math.hypot(drag.startX - drag.cx, drag.startY - drag.cy);
+      const to = Math.hypot(pointerRef.current.x - drag.cx, pointerRef.current.y - drag.cy);
+      const ratio = to / Math.max(1, from);
+      if (drag.key === "hero") {
+        // width / height ek saath, shape bigde nahi, centre wahi rahe
+        const k = clamp(
+          ratio,
+          10 / Math.max(1, Math.min(drag.startW, drag.startH)),
+          Math.min(W / Math.max(1, drag.startW), H / Math.max(1, drag.startH))
+        );
+        updateElementSafe("hero", {
+          w: Math.round(drag.startW * k),
+          h: Math.round(drag.startH * k),
+          top: round1(drag.startTop + (drag.startH * (1 - k)) / 2),
+        });
+      } else {
+        const size = round1(clamp(drag.startSize * ratio, 6, 300));
+        const k = size / Math.max(1, drag.startSize);
+        updateElementSafe(drag.key, {
+          size,
+          width: round1(clamp(drag.startWidth * k, 10, 100)),
+          top: round1(drag.startTop + ((drag.boxH / scale) * (1 - k)) / 2),
+        });
+      }
       return;
     }
 
@@ -2846,6 +2957,21 @@ export default function TemplateBuilder() {
                   onReset={resetSelected}
                 />
               )}
+              {templateType === "video" && (
+                <div style={{ ...styles.grid, marginTop: 14 }}>
+                  {[
+                    ["showAt", "Kis second pe dikhe (khali = shuru se)"],
+                    ["hideAt", "Kis second pe chhupe (khali = end tak)"],
+                  ].map(([prop, label]) => (
+                    <Field key={`${selected}-${prop}`} label={label}>
+                      <NumberField
+                        value={selectedElement[prop]}
+                        onChange={(value) => updateElement(selected, { [prop]: value })}
+                      />
+                    </Field>
+                  ))}
+                </div>
+              )}
             </div>
           </section>
 
@@ -3022,7 +3148,7 @@ export default function TemplateBuilder() {
             }}
           >
             {/* Same as the website: css only, no extra rules (empty date spans keep their gap) */}
-            <style>{previewCss}</style>
+            <style dangerouslySetInnerHTML={{ __html: previewCss.replace(/<\/style/gi, "") }} />
 
             {backgroundUrl && (
               <img
@@ -3053,6 +3179,7 @@ export default function TemplateBuilder() {
             {backgroundVideoUrl && (
               <video
                 key={backgroundVideoUrl}
+                ref={videoRef}
                 src={backgroundVideoUrl}
                 autoPlay
                 loop
@@ -3101,6 +3228,7 @@ export default function TemplateBuilder() {
               return (
                 <div
                   key={key}
+                  data-overlay={key}
                   {...dragProps(key, "move")}
                   style={{
                     position: "absolute",
@@ -3123,11 +3251,39 @@ export default function TemplateBuilder() {
                 >
                   {/* Invisible edge strips: no visible handle, drag still resizes (cursor shows it) */}
                   {active &&
+                    [
+                      ["top", "left", "nwse"],
+                      ["top", "right", "nesw"],
+                      ["bottom", "left", "nesw"],
+                      ["bottom", "right", "nwse"],
+                    ].map(([v, h, cursor]) => (
+                      <div
+                        key={`${v}-${h}`}
+                        title="Kheench ke chhota / bada karo"
+                        {...dragProps(key, "scale")}
+                        style={{
+                          position: "absolute",
+                          [v]: -7,
+                          [h]: -7,
+                          width: 13,
+                          height: 13,
+                          borderRadius: "50%",
+                          background: "#fff",
+                          border: `2px solid ${overlayColor}`,
+                          boxSizing: "border-box",
+                          cursor: `${cursor}-resize`,
+                          touchAction: "none",
+                          zIndex: 25,
+                        }}
+                      />
+                    ))}
+
+                  {active &&
                     ["left", "right"].map((side) => (
                       <div
                         key={side}
-                        title={isHero ? `Drag ${side} edge to resize width` : `Drag ${side} edge to set max width`}
-                        {...dragProps(key, `resize-${side}`)}
+                        title={isHero ? `Drag ${side} edge to resize width` : "Kheench ke chhota / bada karo"}
+                        {...dragProps(key, isHero ? `resize-${side}` : "scale")}
                         style={{
                           position: "absolute",
                           top: 0,
@@ -3139,7 +3295,24 @@ export default function TemplateBuilder() {
                           touchAction: "none",
                           zIndex: 20,
                         }}
-                      />
+                      >
+                        {/* dikhne wala side handle */}
+                        <span
+                          style={{
+                            position: "absolute",
+                            left: 3,
+                            top: "50%",
+                            width: 6,
+                            height: 16,
+                            marginTop: -8,
+                            borderRadius: 4,
+                            background: "#fff",
+                            border: `1.5px solid ${overlayColor}`,
+                            boxSizing: "border-box",
+                            pointerEvents: "none",
+                          }}
+                        />
+                      </div>
                     ))}
 
                   {active &&
@@ -3169,6 +3342,7 @@ export default function TemplateBuilder() {
 
             {selected === "age" && safeElements.age.on && !getCurve("age", safeElements.age) && boxes.ageSuffix && (
               <div
+                data-overlay="age"
                 {...dragProps("age", "suffix-move")}
                 title="Pakad ke move karo"
                 style={{
@@ -3204,6 +3378,20 @@ export default function TemplateBuilder() {
               </div>
             )}
           </div>
+
+          {templateType === "video" && backgroundVideoUrl && (
+            <div style={{ width: previewWidth, maxWidth: "100%" }}>
+              <VideoTimeline
+                videoRef={videoRef}
+                keys={visibleKeys.filter((key) => safeElements[key].on)}
+                labels={LABELS}
+                elements={safeElements}
+                selected={selected}
+                onSelect={setSelected}
+                onChange={updateElement}
+              />
+            </div>
+          )}
 
           <div className="tb-preview-size">
             Current template size: {W} × {H}px
