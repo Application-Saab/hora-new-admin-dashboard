@@ -39,6 +39,7 @@ const TeamPage = () => {
         alternativeNumber: "",
         dob: "",
         address: "",
+        role: "",
     });
 
     const [originalEditData, setOriginalEditData] = useState({
@@ -47,6 +48,7 @@ const TeamPage = () => {
         alternativeNumber: "",
         dob: "",
         address: "",
+        role: "",
     });
 
     const [editLoading, setEditLoading] = useState(false);
@@ -103,6 +105,8 @@ const TeamPage = () => {
         }
     };
 
+
+
     const handleEditClick = (item) => {
         const data = {
             _id: item._id,
@@ -114,6 +118,7 @@ const TeamPage = () => {
             dob: item.dob || "",
             address: item.address || "",
             weekOff: item.weekOff || "",
+            role: item.role ||  "",
         };
 
         setEditData(data);
@@ -125,6 +130,7 @@ const TeamPage = () => {
             dob: data.dob,
             address: data.address,
             weekOff: data.weekOff,
+            role: data.role,
         });
 
         setEditModal(true);
@@ -141,7 +147,8 @@ const TeamPage = () => {
         editData.alternativeNumber !== originalEditData.alternativeNumber ||
         editData.dob !== originalEditData.dob ||
         editData.address !== originalEditData.address ||
-        editData.weekOff !== originalEditData.weekOff
+        editData.weekOff !== originalEditData.weekOff ||
+        editData.role !== originalEditData.role
         ;
 
     const handleUpdateTeam = async () => {
@@ -159,6 +166,7 @@ const TeamPage = () => {
                 dob: editData.dob,
                 address: editData.address,
                 weekOff: editData.weekOff || "",
+                role: editData.role || "",
             };
 
             const response = await fetch(
@@ -659,6 +667,7 @@ return (
                                                 >
                                                     {getOpenInactivePeriod(item) ? "Inactive" : "Active"}
                                                 </button>
+                                            
                                             </div>
                                         </td>
                                     </tr>
@@ -773,6 +782,25 @@ return (
                             placeholder="Enter address"
                             rows={3}
                         />
+                    </div>
+
+                    <div className="team-form-group">
+                        <label>Role</label>
+                        <select
+                            value={editData.role || ""}
+                            onChange={(e) =>
+                                setEditData({
+                                    ...editData,
+                                    role: e.target.value,
+                                })
+                            }
+                        >
+                            <option value="">Select Role</option>
+                            <option value="eventPlanner">Event Planner</option>
+                            <option value="businessDevelopment">Business Development</option>
+                            <option value="tech">Tech</option>
+                            <option value="dtOwner">Dt Owner</option>
+                        </select>
                     </div>
 
                     <div className="team-form-group">
