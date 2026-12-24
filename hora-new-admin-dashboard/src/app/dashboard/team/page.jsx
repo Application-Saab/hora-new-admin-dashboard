@@ -323,7 +323,6 @@ const handleAddTeam = async (e) => {
             dob: formData.dob,
             address: formData.address,
             weekOff: formData.weekOff || "",
-            role:formData.role || "",
         };
 
         const response = await fetch(`${BASE_URL}/api/team/add`, {
@@ -523,24 +522,6 @@ return (
                         />
                     </div>
 
-
-                    <div className="team-form-group">
-                        <label>Role</label>
-                        <select
-                            value={formData.role}
-                            onChange={(e) =>
-                                setFormData({
-                                    ...formData,
-                                    role: e.target.value,
-                                })
-                            }
-                        >
-                            <option value="">Select role</option>
-                            <option value="tech">Tech</option>
-                            <option value="support">Support</option>
-                        </select>
-                    </div>
-
                     <div className="team-form-group">
                         <label>Address</label>
                         <textarea
@@ -611,7 +592,6 @@ return (
                                 <th>#</th>
                                 <th>Name</th>
                                 <th>Number</th>
-                                <th>Role</th>
                                 <th>Action</th>
                             </tr>
                         </thead>
@@ -635,7 +615,6 @@ return (
                                         <td>{index + 1}</td>
                                         <td>{item.name || "-"}</td>
                                         <td>{item.number || "-"}</td>
-                                        <td>{item.role || "-"}</td>
                                         <td>
                                             <div className="team-action-buttons">
                                                 <button
@@ -966,7 +945,6 @@ return (
                 )
             }
         />
-
     </div>
 );
 };
