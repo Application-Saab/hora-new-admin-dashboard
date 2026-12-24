@@ -53,6 +53,32 @@ const CATEGORIES = [
   "Other",
 ];
 
+// + Add se banayi hui categories is browser mein yaad rehti hain
+const CATEGORY_STORAGE_KEY = "tb_custom_categories";
+const CATEGORY_LIST_URL = `${BASE_URL}/api/photo/templates`;
+
+const cleanCategory = (name) => String(name || "").trim().replace(/\s+/g, " ");
+
+// duplicate hata deta hai ("haldi" aur "Haldi" ek hi), "Other" hamesha last mein
+const mergeCategories = (...lists) => {
+  const map = new Map();
+  lists.flat().forEach((item) => {
+    const name = cleanCategory(item);
+    if (name && !map.has(name.toLowerCase())) map.set(name.toLowerCase(), name);
+  });
+  const all = [...map.values()];
+  return [...all.filter((c) => c !== "Other"), ...all.filter((c) => c === "Other")];
+};
+
+const readStoredCategories = () => {
+  try {
+    const list = JSON.parse(window.localStorage.getItem(CATEGORY_STORAGE_KEY) || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+};
+
 /* Invitation name: Theme Name + Age Number + Event Name + Format Type */
 const NAME_SEPARATOR = " "; // chaho to " - " ya " | " kar do
 const FORMAT_TYPES = [
@@ -1446,7 +1472,7 @@ const PhotoEditor = ({ element, onChange, onReset }) => {
       {!isRound && (
         <>
           <div className="tb-editor-section-title">
-                      Corners alag alag (pehle &quot;sab corners&quot; bharo, phir jo corner alag chahiye sirf wahi badlo)
+            Corners alag alag (pehle &quot;sab corners&quot; bharo, phir jo corner alag chahiye sirf wahi badlo)
           </div>
           <div style={styles.grid}>
             {n("Top-left radius (px)", "radiusTL")}
@@ -1480,7 +1506,7 @@ const PhotoEditor = ({ element, onChange, onReset }) => {
         />
       </Field>
       <div className="tb-message" style={{ margin: 0 }}>
-               Format: <code>x y blur spread color</code>. Multiple shadows comma se alag karo. &quot;box-shadow:&quot; prefix ya &quot;;&quot; paste karoge to bhi chalega. <code>inset</code> shadow photo ke andar nahi dikhega (image uske upar hoti hai).
+        Format: <code>x y blur spread color</code>. Multiple shadows comma se alag karo. &quot;box-shadow:&quot; prefix ya &quot;;&quot; paste karoge to bhi chalega. <code>inset</code> shadow photo ke andar nahi dikhega (image uske upar hoti hai).
       </div>
 
       <button type="button" className="tb-action-button" style={styles.button} onClick={onReset}>
@@ -1855,6 +1881,48 @@ const configsToBuilderState = (template) => {
 ------------------------------------------------------------------- */
 export default function TemplateBuilder() {
   const [meta, setMeta] = useState(makeMeta);
+  const [categories, setCategories] = useState(CATEGORIES);
+  const [newCategory, setNewCategory] = useState("");
+
+  const rememberCategory = useCallback((name) => {
+    setCategories((prev) => mergeCategories(prev, [name]));
+    try {
+      const stored = mergeCategories(readStoredCategories(), [name]);
+      window.localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(stored));
+    } catch {
+      /* storage band ho to ignore */
+    }
+  }, []);
+
+  // dropdown = default + is browser mein add ki hui + database ke templates wali
+  useEffect(() => {
+    setCategories((prev) => mergeCategories(prev, readStoredCategories()));
+
+    (async () => {
+      try {
+        const res = await fetch(CATEGORY_LIST_URL, { headers: { Authorization: getToken() } });
+        if (!res.ok) return;
+        const json = await res.json();
+        const list = Array.isArray(json) ? json : json.templates || json.data?.templates || json.data || [];
+        if (!Array.isArray(list)) return;
+        const names = list.map((t) =>
+          typeof t.category === "string" ? t.category : t.category?.name || t.categoryName
+        );
+        setCategories((prev) => mergeCategories(prev, names));
+      } catch (error) {
+        console.error("[categories] load failed:", error);
+      }
+    })();
+  }, []);
+
+  const handleAddCategory = () => {
+    const typed = cleanCategory(newCategory);
+    if (!typed) return;
+    const name = categories.find((c) => c.toLowerCase() === typed.toLowerCase()) || typed;
+    rememberCategory(name);
+    setMeta((prev) => ({ ...prev, category: name }));
+    setNewCategory("");
+  };
   // "image" ya "video": ek template mein dono background saath nahi ho sakte
   const [templateType, setTemplateType] = useState("image");
 
@@ -2733,6 +2801,7 @@ export default function TemplateBuilder() {
 
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.message || `Server error (${response.status})`);
+      rememberCategory(meta.category);
 
       if (editId) {
         setMessage("Template update ho gaya ✅");
@@ -2844,23 +2913,43 @@ export default function TemplateBuilder() {
                 </>
               )}
               <div className="tb-grid" style={styles.grid}>
-                <Field label="Category">
-                  <select
-                    className="tb-field-input"
-                    value={meta.category}
-                    onChange={(event) => updateMeta("category", event.target.value)}
-                  >
-                    {isBlank(meta.category) && <option value="">-- select category --</option>}
-                    {!isBlank(meta.category) && !CATEGORIES.includes(meta.category) && (
-                      <option value={meta.category}>{meta.category}</option>
-                    )}
-                    {CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
+                <div style={{ minWidth: 0 }}>
+                  <Field label="Category">
+                    <select
+                      className="tb-field-input"
+                      value={meta.category}
+                      onChange={(event) => updateMeta("category", event.target.value)}
+                    >
+                      {isBlank(meta.category) && <option value="">-- select category --</option>}
+                      {!isBlank(meta.category) && !categories.includes(meta.category) && (
+                        <option value={meta.category}>{meta.category}</option>
+                      )}
+                      {categories.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                    <input
+                      className="tb-field-input"
+                      style={{ flex: 1, minWidth: 0 }}
+                      value={newCategory}
+                      placeholder="Nayi category"
+                      onChange={(event) => setNewCategory(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          handleAddCategory();
+                        }
+                      }}
+                    />
+                    <button type="button" className="tb-action-button" style={styles.button} onClick={handleAddCategory}>
+                      + Add
+                    </button>
+                  </div>
+                </div>
                 <Field label="Theme name">
                   <input className="tb-field-input" value={meta.themeName} onChange={(event) => updateMeta("themeName", event.target.value)} placeholder="Jungle Safari" />
                 </Field>
