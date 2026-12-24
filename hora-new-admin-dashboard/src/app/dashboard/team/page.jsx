@@ -31,9 +31,6 @@ const TeamPage = () => {
     const [statusModal, setStatusModal] = useState(false);
     const [statusMember, setStatusMember] = useState(null);
     const [statusLoading, setStatusLoading] = useState(false);
-    const [pauseModal, setPauseModal] = useState(false);
-    const [pauseMember, setPauseMember] = useState(null);
-    const [pauseLoading, setPauseLoading] = useState(false);
 
     const [editData, setEditData] = useState({
         _id: "",
@@ -42,6 +39,7 @@ const TeamPage = () => {
         alternativeNumber: "",
         dob: "",
         address: "",
+        role: "",
     });
 
     const [originalEditData, setOriginalEditData] = useState({
@@ -50,6 +48,7 @@ const TeamPage = () => {
         alternativeNumber: "",
         dob: "",
         address: "",
+        role: "",
     });
 
     const [editLoading, setEditLoading] = useState(false);
@@ -66,13 +65,6 @@ const TeamPage = () => {
         const today = new Date().toISOString().split("T")[0];
         setStatusForm({ date: today, reason: "" });
         setStatusModal(true);
-    };
-
-    const handlePauseResumeClick = (item) => {
-        if (item.role !== "agent") return;
-
-        setPauseMember(item);
-        setPauseModal(true);
     };
 
     const handleStatusSubmit = async () => {
@@ -114,42 +106,6 @@ const TeamPage = () => {
     };
 
 
-    const handlePauseResumeSubmit = async () => {
-        if (!pauseMember) return;
-
-        try {
-            setPauseLoading(true);
-
-            const response = await fetch(
-                `${BASE_URL}/api/team/toggle-pause/${pauseMember._id}`,
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                    },
-                }
-            );
-
-            const result = await response.json();
-
-            if (!response.ok) {
-                throw new Error(result.message || "Failed to update pause status");
-            }
-
-            alert(result.message);
-
-            setPauseModal(false);
-            setPauseMember(null);
-
-            getTeams(searchNumber);
-
-        } catch (error) {
-            console.error("Pause/Resume error:", error);
-            alert(error.message);
-        } finally {
-            setPauseLoading(false);
-        }
-    };
 
     const handleEditClick = (item) => {
         const data = {
@@ -162,6 +118,7 @@ const TeamPage = () => {
             dob: item.dob || "",
             address: item.address || "",
             weekOff: item.weekOff || "",
+            role: item.role ||  "",
         };
 
         setEditData(data);
@@ -173,6 +130,7 @@ const TeamPage = () => {
             dob: data.dob,
             address: data.address,
             weekOff: data.weekOff,
+            role: data.role,
         });
 
         setEditModal(true);
@@ -189,7 +147,8 @@ const TeamPage = () => {
         editData.alternativeNumber !== originalEditData.alternativeNumber ||
         editData.dob !== originalEditData.dob ||
         editData.address !== originalEditData.address ||
-        editData.weekOff !== originalEditData.weekOff
+        editData.weekOff !== originalEditData.weekOff ||
+        editData.role !== originalEditData.role
         ;
 
     const handleUpdateTeam = async () => {
@@ -207,6 +166,7 @@ const TeamPage = () => {
                 dob: editData.dob,
                 address: editData.address,
                 weekOff: editData.weekOff || "",
+                role: editData.role || "",
             };
 
             const response = await fetch(
@@ -728,22 +688,6 @@ return (
                                                 >
                                                     {getOpenInactivePeriod(item) ? "Inactive" : "Active"}
                                                 </button>
-
-                                                <button
-                                                    type="button"
-                                                    className="team-edit-btn"
-                                                    disabled={item.role !== "agent" || pauseLoading}
-                                                    style={{
-                                                        backgroundColor: item.isPause ? "#16a34a" : "#f59e0b",
-                                                        color: "#fff",
-                                                        border: "none",
-                                                        opacity: item.role !== "agent" ? 0.5 : 1,
-                                                        cursor: item.role !== "agent" ? "not-allowed" : "pointer",
-                                                    }}
-                                                    onClick={() => handlePauseResumeClick(item)}
-                                                >
-                                                    {item.isPause ? "Resume" : "Pause"}
-                                                </button>
                                             
                                             </div>
                                         </td>
@@ -859,6 +803,25 @@ return (
                             placeholder="Enter address"
                             rows={3}
                         />
+                    </div>
+
+                    <div className="team-form-group">
+                        <label>Role</label>
+                        <select
+                            value={editData.role || ""}
+                            onChange={(e) =>
+                                setEditData({
+                                    ...editData,
+                                    role: e.target.value,
+                                })
+                            }
+                        >
+                            <option value="">Select Role</option>
+                            <option value="eventPlanner">Event Planner</option>
+                            <option value="businessDevelopment">Business Development</option>
+                            <option value="tech">Tech</option>
+                            <option value="dtOwner">Dt Owner</option>
+                        </select>
                     </div>
 
                     <div className="team-form-group">
@@ -999,44 +962,6 @@ return (
                                 />
                             </div>
                         )}
-                    </div>
-                )
-            }
-        />
-
-
-        <CommonPopup
-            isOpen={pauseModal}
-            onClose={() => {
-                if (!pauseLoading) {
-                    setPauseModal(false);
-                    setPauseMember(null);
-                }
-            }}
-            heading={
-                pauseMember?.isPause
-                    ? "Resume Member"
-                    : "Pause Member"
-            }
-            buttonText={
-                pauseLoading
-                    ? "Saving..."
-                    : pauseMember?.isPause
-                        ? "Resume"
-                        : "Pause"
-            }
-            disabled={pauseLoading}
-            mainButtonAction={handlePauseResumeSubmit}
-            popupBody={
-                pauseMember && (
-                    <div className="team-delete-popup">
-                        <p>
-                            Are you sure you want to{" "}
-                            <strong>
-                                {pauseMember.isPause ? "resume" : "pause"}
-                            </strong>{" "}
-                            <strong>{pauseMember.name}</strong>?
-                        </p>
                     </div>
                 )
             }

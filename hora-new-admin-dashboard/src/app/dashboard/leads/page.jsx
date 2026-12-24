@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import "./leads.css";
 import { BASE_URL } from "@/utils/apiconstant";
+import CommonPopup from "../../component/CommonPopup"
 
 export default function LeadAnalytics() {
     const [agentData, setAgentData] = useState([]);
@@ -26,6 +27,21 @@ export default function LeadAnalytics() {
     const [leadPage, setLeadPage] = useState(1);
     const [sourceDropdownOpen, setSourceDropdownOpen] = useState(false);
     const [leadPagination, setLeadPagination] = useState({});
+    const [dtMembers, setDtMembers] = useState([]);
+    const [dtMembersLoading, setDtMembersLoading] = useState(false);
+    const [dtMembersError, setDtMembersError] = useState("");
+    const [pauseModal, setPauseModal] = useState(false);
+    const [pauseMember, setPauseMember] = useState(null);
+    const [pauseLoading, setPauseLoading] = useState(false);
+
+    const ALLOWED_TAGS = [
+        { label: "Event Planner", value: "eventPlanner" },
+        { label: "Business Development", value: "businessDevelopment" },
+        { label: "Tech", value: "tech" },
+        { label: "DT Owner", value: "dtOwner" },
+        { label: "Other", value: "other" }
+    ];
+    
     const [leadFilters, setLeadFilters] = useState({
         name: "",
         phoneNumber: "",
@@ -98,6 +114,82 @@ export default function LeadAnalytics() {
             setAllLeadsError(err.message || "Error fetching leads.");
         } finally {
             setAllLeadsLoading(false);
+        }
+    };
+
+    const handlePauseResumeClick = (item) => {
+        setPauseMember(item);
+        setPauseModal(true);
+    };
+
+    const fetchDtMembers = async () => {
+        try {
+            setDtMembersLoading(true);
+            setDtMembersError("");
+
+            const response = await fetch(
+                `${BASE_URL}/api/team/getAll`
+            );
+
+            const result = await response.json();
+
+            if (!response.ok || result.error) {
+                throw new Error(
+                    result.message || "Failed to fetch team members"
+                );
+            }
+
+            const filteredMembers = (result.data || []).filter(
+                (member) =>
+                    member.role?.toLowerCase() !== "tech"
+            );
+
+            setDtMembers(filteredMembers);
+
+        } catch (err) {
+            console.error("Fetch DT Members Error:", err);
+            setDtMembersError(err.message || "Something went wrong");
+        } finally {
+            setDtMembersLoading(false);
+        }
+    };
+
+
+
+    const handlePauseResumeSubmit = async () => {
+        if (!pauseMember) return;
+
+        try {
+            setPauseLoading(true);
+
+            const response = await fetch(
+                `${BASE_URL}/api/team/toggle-pause/${pauseMember._id}`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                }
+            );
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(result.message || "Failed to update pause status");
+            }
+
+            alert(result.message);
+
+            setPauseModal(false);
+            setPauseMember(null);
+
+            fetchDtMembers();
+
+        } catch (error) {
+            console.error("Pause/Resume error:", error);
+            alert(error.message);
+        } finally {
+            setPauseLoading(false);
         }
     };
 
@@ -229,6 +321,9 @@ export default function LeadAnalytics() {
         } else if (activeTab === "all") {
             fetchAllLeads(1, leadFilters);
             fetchUniqueSources();
+        }
+        else if (activeTab === "dtMembers") {
+            fetchDtMembers();
         }
     }, [activeTab]);
 
@@ -377,10 +472,22 @@ export default function LeadAnalytics() {
                     >
                         Source Table
                     </button>
+
+                    <button
+                        className={`tab-btn ${activeTab === "dtMembers"
+                            ? "active"
+                            : ""
+                            } `}
+                        onClick={() =>
+                            setActiveTab("dtMembers")
+                        }
+                    >
+                        Dt Members
+                    </button>
                 </div>
             </div>
 
-            {activeTab !== "all" &&
+            {(activeTab !== "all" && activeTab !=="dtMembers") &&
             <div className="date-filter">
 
                 <div className="date-field">
@@ -1153,6 +1260,178 @@ export default function LeadAnalytics() {
                         </div>
                     </div>
                 )}
+
+            {activeTab === "dtMembers" && (
+                <div className="table-card">
+
+                    <div className="analytics-summary">
+                        <div className="summary-box">
+                            <span>Total Members</span>
+                            <strong>{dtMembers.length}</strong>
+                        </div>
+
+                        <div className="summary-box">
+                            <span>Active Members</span>
+                            <strong>
+                                {dtMembers.filter(
+                                    (member) => member.isActive !== false
+                                ).length}
+                            </strong>
+                        </div>
+
+                        <div className="summary-box">
+                            <span>Paused Members</span>
+                            <strong>
+                                {dtMembers.filter(
+                                    (member) => member.isPause === true
+                                ).length}
+                            </strong>
+                        </div>
+                    </div>
+
+                    {dtMembersLoading ? (
+                        <div className="analytics-state">
+                            <div className="spinner"></div>
+                            <p>Loading team members...</p>
+                        </div>
+                    ) : dtMembersError ? (
+                        <div className="analytics-state error-box">
+                            <p>{dtMembersError}</p>
+
+                            <button
+                                className="retry-btn"
+                                onClick={fetchDtMembers}
+                            >
+                                Retry
+                            </button>
+                        </div>
+                    ) : (
+                        <div className="table-wrapper">
+                            <table className="analytics-table">
+
+                                <thead>
+                                    <tr>
+                                        <th>Sr. No.</th>
+                                        <th>Name</th>
+                                        <th>Phone Number</th>
+                                        <th>Role</th>
+                                        <th>Active/Inactive</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+
+                                <tbody>
+                                    {dtMembers.length > 0 ? (
+                                        dtMembers.map((member, index) => (
+                                            <tr key={member._id}>
+                                                <td>{index + 1}</td>
+
+                                                <td className="font-semibold text-primary">
+                                                    {member.name || "-"}
+                                                </td>
+
+                                                <td>
+                                                    {member.number || "-"}
+                                                </td>
+
+                                                <td>
+                                                    {ALLOWED_TAGS.find(tag => tag.value === member.role)?.label || "-"}
+                                                </td>
+
+                                                <td>
+                                                    <button
+                                                        type="button"
+                                                        className="team-edit-btn"
+                                                        style={{
+                                                            backgroundColor: member.isActive ? "#16a34a" : "#ef4444",
+                                                            color: "#fff",
+                                                            border: "none",
+                                                            padding: "8px 16px",
+                                                            borderRadius:"5px",
+                                                        }}
+                                                        
+                                                    >
+                                                        {member.isActive ? "Active" : "Inactive"}
+                                                    </button>
+                                                </td>
+                                                <td>
+                                                    <button
+                                                        className={member.isPause ? "apply-btn" : "clear-btn"}
+                                                        style={{
+                                                            opacity:
+                                                                !["eventplanner", "dtowner"].includes(member.role?.toLowerCase()) ||
+                                                                    !member.isActive
+                                                                    ? 0.5
+                                                                    : 1,
+                                                            cursor:
+                                                                !["eventplanner", "dtowner"].includes(member.role?.toLowerCase()) ||
+                                                                    !member.isActive
+                                                                    ? "not-allowed"
+                                                                    : "pointer",
+                                                            padding: "8px 16px",
+                                                        }}
+                                                        disabled={
+                                                            !["eventplanner", "dtowner"].includes(member.role?.toLowerCase()) ||
+                                                            !member.isActive
+                                                        }
+                                                        onClick={() => handlePauseResumeClick(member)}
+                                                    >
+                                                        {member.isPause ? "Resume" : "Pause"}
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))
+                                    ) : (
+                                        <tr>
+                                            <td colSpan="6" className="no-data">
+                                                No Team Members Available
+                                            </td>
+                                        </tr>
+                                    )}
+                                </tbody>
+
+                            </table>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            <CommonPopup
+                isOpen={pauseModal}
+                onClose={() => {
+                    if (!pauseLoading) {
+                        setPauseModal(false);
+                        setPauseMember(null);
+                    }
+                }}
+                heading={
+                    pauseMember?.isPause
+                        ? "Resume Member"
+                        : "Pause Member"
+                }
+                buttonText={
+                    pauseLoading
+                        ? "Saving..."
+                        : pauseMember?.isPause
+                            ? "Resume"
+                            : "Pause"
+                }
+                disabled={pauseLoading}
+                mainButtonAction={handlePauseResumeSubmit}
+                popupBody={
+                    pauseMember && (
+                        <div className="team-delete-popup">
+                            <p>
+                                Are you sure you want to{" "}
+                                <strong>
+                                    {pauseMember.isPause ? "resume" : "pause"}
+                                </strong>{" "}
+                                <strong>{pauseMember.name}</strong>?
+                            </p>
+                        </div>
+                    )
+                }
+            />
         </div>
     );
 }
