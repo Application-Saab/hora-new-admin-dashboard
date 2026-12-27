@@ -260,6 +260,19 @@ const CallChecklistContent = ({ open, onClose, data = null, cancleBtnColor="#000
         />
         ))}
 
+        {callChecklist.locationType?.Other && (
+          <textarea
+            className="photography-checklist-textarea"
+            placeholder="Enter other location..."
+            value={callChecklist.otherLocationComment || ""}
+            onChange={(e) =>
+              setCallChecklist((prev) => ({
+                ...prev,
+                otherLocationComment: e.target.value,
+              }))
+            }
+          />
+        )}
 
           {/* Items Verified */}
           <div className="label-heading">Get the items verified</div>
