@@ -379,7 +379,7 @@ const [order, setOrder] = useState(null);
 
   const openReviewPopup = (order) => {
     setSelectedOrder(order);
-    setReviewValue(order.reviewStatus || "");
+    setReviewValue((order.reviewStatus || "pending").toLowerCase());
 
     setSelectedReasons(
       order.reviewReasons?.filter((reason) =>
@@ -2828,6 +2828,17 @@ useEffect(() => {
                   onChange={(e) => setReviewValue(e.target.value)}
                 />
                 Negative
+              </label>
+
+              <label>
+                <input
+                  type="radio"
+                  name="review"
+                  value="pending"
+                  checked={reviewValue === "pending"}
+                  onChange={(e) => setReviewValue(e.target.value)}
+                />
+                Nothing
               </label>
             </div>
 
