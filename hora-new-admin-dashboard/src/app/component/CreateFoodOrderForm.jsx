@@ -4,6 +4,7 @@ import { timeSlotOptions } from "../../utils/timeSlots";
 import { pincodes } from "../../utils/pincodes";
 import Select from "react-select";
 import "../../app/dashboard/decoration-createorder/createorder.css";
+import { getCities } from "@/services/cities";
 import axios from "axios";
 import {
   BASE_URL,
@@ -69,6 +70,23 @@ const CreateOrderForm = ({
   // const [inclusion, setInclusion] = useState("");
   // const [totalDiscount, setTotalDiscount] = useState()
   const [lloading, setlLoading] = useState(false);
+
+
+  const [cities, setCities] = useState([]);
+
+  useEffect(() => {
+    const fetchCities = async () => {
+      try {
+        const data = await getCities();
+        setCities(data);
+      } catch (error) {
+        console.error(error);
+      }
+    };
+
+    fetchCities();
+  }, []);
+
   let inclusion = ` *Inclusions:*
                 - Complementary - Green salad, Mint Chutney, Achar
                 - Doorstep Delivery
@@ -807,10 +825,11 @@ const CreateOrderForm = ({
                   <option value="" style={{ color: "#aaa" }}>
                     Select City
                   </option>
-                  <option value="Bangalore">Bangalore</option>
-                  <option value="Delhi">Delhi</option>
-                  <option value="Mumbai">Mumbai</option>
-                  <option value="Hyderabad">Hyderabad</option>
+                  {cities.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
                 </select>
 
                 {errors.city && (

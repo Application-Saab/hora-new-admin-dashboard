@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import axios from "axios";
 import getOrderType from "../../../utils/getOrderType";
 import { ADMIN_ORDER_LIST, BASE_URL } from "../../../utils/apiconstant";
+import { getCities } from "../../../services/cities";
 
 const VendorCityTable = () => {
   const [orders, setOrders] = useState([]);
@@ -11,6 +12,22 @@ const VendorCityTable = () => {
   const [showTable, setShowTable] = useState(false);
 
   const [selectedKey, setSelectedKey] = useState("");
+
+    const [cities, setCities] = useState([]);
+  
+    useEffect(() => {
+      const fetchCities = async () => {
+        try {
+          const data = await getCities();
+          setCities(data);
+        } catch (error) {
+          console.error(error);
+        }
+      };
+  
+      fetchCities();
+    }, []);
+  
 
   const handleDropdownChange = (e) => {
     const key = e.target.value;
@@ -52,7 +69,6 @@ const VendorCityTable = () => {
   };
 
   const ratingRanges = ["0-6", "6-8", "9-10", "No Rating"];
-  const cities = ["Hyderabad", "Delhi", "Mumbai", "Bangalore"];
 
   // Calculate city ratings based on orders
   const getCityRatings = () => {

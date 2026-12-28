@@ -45,6 +45,8 @@ const menuItems = [
 
   { label: "Pincodes ", icon: <FaMapMarkerAlt />, url: "/dashboard/pincodes" },
 
+  { label: "Cities ", icon: <FaMapMarkerAlt />, url: "/dashboard/cities" },
+
   // { label: "Wonderland Tracking", icon: <FaClipboardList />, url: "/dashboard/wonderland-tracking" },
 
   {

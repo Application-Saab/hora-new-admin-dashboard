@@ -21,6 +21,7 @@ import CommonPopup from "../../component/CommonPopup"
 import {saveOrderDriveLinks, inclusionToApiKeyMap, apiKeyToInclusionMap} from './drivelinkService';
 import { FaTrash } from "react-icons/fa";
 import { buildOrderListRequest, ORDER_TYPE_IDS } from "../../../utils/orderListHelper";
+import { getCities } from "@/services/cities";
 
 const OrderList = () => {
   const [orders, setOrders] = useState([]);
@@ -96,6 +97,22 @@ const [order, setOrder] = useState(null);
   console.log(isSupplierAssigned);
 
    const [showChecklist, setShowChecklist] = useState(false);
+
+  const [cities, setCities] = useState([]);
+
+  useEffect(() => {
+    const fetchCities = async () => {
+      try {
+        const data = await getCities();
+        setCities(data);
+      } catch (error) {
+        console.error(error);
+      }
+    };
+
+    fetchCities();
+  }, []);
+
 
   const handleCallClick = (order) => {
     setCallChecklistData(order);
@@ -1282,10 +1299,11 @@ useEffect(() => {
                       className="order-type-dropdown"
                     >
                       <option value="">All</option>
-                      <option value="Hyderabad">Hyderabad</option>
-                      <option value="Bangalore">Bangalore</option>
-                      <option value="Mumbai">Mumbai</option>
-                      <option value="Delhi">Delhi</option>
+                      {cities.map((item) => (
+                        <option key={item.value} value={item.value}>
+                          {item.label}
+                        </option>
+                      ))}
                     </select>
                   </span>
                 </th>

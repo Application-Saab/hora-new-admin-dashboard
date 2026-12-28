@@ -4,6 +4,7 @@ import axios from "axios";
 import "./vendorRating.css";
 import { BASE_URL, ADMIN_USER_LIST, SUPPLIER_PERSONALDETAILS_UPDATE } from "../../../utils/apiconstant";
 import { useRouter } from "next/navigation";
+import { getCities } from "../../../services/cities";
 
 
 const VendorRating = () => {
@@ -14,6 +15,22 @@ const VendorRating = () => {
   const [totalPages, setTotalPages] = useState(1);
   const [selectedBadge, setSelectedBadge] = useState("");
   const [phone, setPhone] = useState("");
+
+    const [cities, setCities] = useState([]);
+  
+    useEffect(() => {
+      const fetchCities = async () => {
+        try {
+          const data = await getCities();
+          setCities(data);
+        } catch (error) {
+          console.error(error);
+        }
+      };
+  
+      fetchCities();
+    }, []);
+  
 
   // Mapping number → job_profile string
   const orderTypeMap = {
@@ -118,10 +135,11 @@ const VendorRating = () => {
             <label>Select City</label>
             <select value={selectedCity} onChange={handleCityChange}>
               <option value="">All</option>
-              <option value="Bangalore">Bangalore</option>
-              <option value="Hyderabad">Hyderabad</option>
-              <option value="Delhi">Delhi</option>
-              <option value="Mumbai">Mumbai</option>
+              {cities.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
             </select>
           </div>
           <div className="dropdown-group">

@@ -1,10 +1,11 @@
 "use client";
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import axios from "axios";
 import "./testing.css";
 import { supplierType } from "@/utils/supplierType";
 import { BASE_URL } from "../../../utils/apiconstant";
 import { updateSupplierDetailsApi } from "@/app/component/createsupplier/supplierDetails";
+import { getCities } from "../../../services/cities";
 
 const Testing = () => {
   const [name, setName] = useState("");
@@ -12,9 +13,25 @@ const Testing = () => {
   const [token, setToken] = useState("");
   const [userId, setUserId] = useState("");
   const [showModal, setShowModal] = useState(false);
-  const [city, setCity] = useState("delhi");
+  const [city, setCity] = useState("");
   const [orderType, setOrderType] = useState("Decorator");
   const [loading, setLoading] = useState(false);
+
+    const [cities, setCities] = useState([]);
+  
+    useEffect(() => {
+      const fetchCities = async () => {
+        try {
+          const data = await getCities();
+          setCities(data);
+        } catch (error) {
+          console.error(error);
+        }
+      };
+  
+      fetchCities();
+    }, []);
+  
 
   const handleSignup = async (e) => {
     e.preventDefault();
@@ -96,10 +113,11 @@ const Testing = () => {
             <h3>Enter Additional Details</h3>
             <label>City:</label>
             <select value={city} onChange={(e) => setCity(e.target.value)}>
-              <option value="delhi">Delhi</option>
-              <option value="mumbai">Mumbai</option>
-              <option value="bangalore">Bangalore</option>
-              <option value="hyderabad">Hyderabad</option>
+              {cities.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
             </select>
             <label>Order Type:</label>
             <select

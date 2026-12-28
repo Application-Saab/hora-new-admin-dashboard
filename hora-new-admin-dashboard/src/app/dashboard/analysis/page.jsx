@@ -7,6 +7,7 @@ import Stats from "../stats/page";
 import "./analysis.css";
 import NewUserCount from "../new-user-count/page";
 import CancelOrderPage from "../CancelOrderPage/page";
+import { getCities } from "../../../services/cities";
 
 const CityOrdersSummary = () => {
   const [filteredOrders, setFilteredOrders] = useState([]);
@@ -28,15 +29,24 @@ const CityOrdersSummary = () => {
   const [timerId, setTimerId] = useState(null);
 
   const [sendingDataToPage, setSendingDataToPage] = useState("");
-  console.log(sendingDataToPage, "sendingDataToPage");
 
-  const cities = [
-    { value: "", label: "All" },
-    { value: "Mumbai", label: "Mumbai" },
-    { value: "Bangalore", label: "Bangalore" },
-    { value: "Hyderabad", label: "Hyderabad" },
-    { value: "Delhi", label: "Delhi" },
-  ];
+
+  const [cities, setCities] = useState([]);
+
+  useEffect(() => {
+    const fetchCities = async () => {
+      try {
+        const data = await getCities();
+        setCities(data);
+      } catch (error) {
+        console.error(error);
+      }
+    };
+
+    fetchCities();
+  }, []);
+
+  console.log(sendingDataToPage, "sendingDataToPage");
 
   const handleDropdownChange = (e) => {
     const key = e.target.value;
@@ -352,11 +362,12 @@ const CityOrdersSummary = () => {
                       value={selectedCity}
                       onChange={handleCityChange}
                     >
-                      {cities.map((city) => (
-                        <option key={city.value} value={city.value}>
-                          {city.label}
-                        </option>
-                      ))}
+                        <option value="">All</option>
+                        {cities.map((item) => (
+                          <option key={item.value} value={item.value}>
+                            {item.label}
+                          </option>
+                        ))}
                     </select>
                   </div>
                   <div className="filter-block">

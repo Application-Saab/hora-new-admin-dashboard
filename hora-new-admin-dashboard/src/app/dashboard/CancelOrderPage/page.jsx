@@ -1,8 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import axios from "axios";
 import getOrderType from "../../../utils/getOrderType";
 import { ADMIN_ORDER_LIST, BASE_URL } from "../../../utils/apiconstant";
+import { getCities } from "../../../services/cities";
 // import "../analysis/analysis.css";
 
 const CityOrdersSummary = () => {
@@ -19,13 +20,22 @@ const CityOrdersSummary = () => {
   const [sendingDataToPage, setSendingDataToPage] = useState("");
   console.log(sendingDataToPage, "sendingDataToPage");
 
-  const cities = [
-    { value: "", label: "All" },
-    { value: "Mumbai", label: "Mumbai" },
-    { value: "Bangalore", label: "Bangalore" },
-    { value: "Hyderabad", label: "Hyderabad" },
-    { value: "Delhi", label: "Delhi" },
-  ];
+    const [cities, setCities] = useState([]);
+  
+    useEffect(() => {
+      const fetchCities = async () => {
+        try {
+          const data = await getCities();
+          setCities(data);
+        } catch (error) {
+          console.error(error);
+        }
+      };
+  
+      fetchCities();
+    }, []);
+  
+
 
   const handleDropdownChange = (e) => {
     const key = e.target.value;
@@ -240,11 +250,12 @@ const CityOrdersSummary = () => {
                       value={selectedCity}
                       onChange={handleCityChange}
                     >
-                      {cities.map((city) => (
-                        <option key={city.value} value={city.value}>
-                          {city.label}
-                        </option>
-                      ))}
+                      <option value="">All</option>
+                            {cities.map((item) => (
+                                <option key={item.value} value={item.value}>
+                                    {item.label}
+                                </option>
+                            ))}
                     </select>
                   </div>
                   <div className="filter-block">

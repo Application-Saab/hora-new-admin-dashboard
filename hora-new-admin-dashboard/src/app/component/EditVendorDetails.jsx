@@ -5,12 +5,12 @@ import axios from "axios";
 import { BASE_URL, MEDIA_PROCESSING_BASE_URL } from "../../utils/apiconstant";
 import "../../app/dashboard/vendor-details/editVendor.css";
 import { getSocket } from "../../../socket";
+import { getCities } from "../../services/cities";
 
 
 const CHUNK_SIZE = 25 * 1024 * 1024;
 const CHUNK_CONCURRENCY = 3;
 const MAX_RETRIES = 3;
-const CITIES = ["Mumbai", "Bangalore", "Delhi", "Hyderabad"];
 const PAGE_SIZE = 24; 
 const isVideoUrl = (url = "") => /\.(mp4|mov|avi|mkv|webm)(\?|$)/i.test(url);
 
@@ -154,6 +154,21 @@ const EditVendorDetails = () => {
     const [videoPercent, setVideoPercent] = useState(0);
     const [currentFile, setCurrentFile] = useState(null); 
     const [pendingItems, setPendingItems] = useState([]);
+
+    const [cities, setCities] = useState([]);
+
+    useEffect(() => {
+        const fetchCities = async () => {
+            try {
+                const data = await getCities();
+                setCities(data);
+            } catch (error) {
+                console.error(error);
+            }
+        };
+
+        fetchCities();
+    }, []);
 
     const updatePending = (key, status) =>
         setPendingItems((prev) => prev.map((i) => (i.key === key ? { ...i, status } : i)));
@@ -825,7 +840,11 @@ const EditVendorDetails = () => {
                     <label>Location
                         <select value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })}>
                             <option value="">Select Location</option>
-                            {CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                            {cities.map((item) => (
+                                <option key={item.value} value={item.value}>
+                                    {item.label}
+                                </option>
+                            ))}
                         </select>
                     </label>
                     <button type="submit" className="ed-btn ed-btn-full" disabled={saving}>
