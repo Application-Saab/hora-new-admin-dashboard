@@ -2,7 +2,7 @@
 import React, { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import axios from "axios";
-import { BASE_URL, MEDIA_PROCESSING_BASE_URL } from "../../utils/apiconstant";
+import { BASE_URL, MEDIA_PROCESSING_BASE_URL, GUEST_QR_API } from "../../utils/apiconstant";
 import "../../app/dashboard/vendor-details/editVendor.css";
 import { getSocket } from "../../../socket";
 
@@ -652,6 +652,25 @@ const EditVendorDetails = () => {
                         <div><b>Experience:</b> {user?.experience || "N/A"}</div>
                         <div><b>City:</b> {user?.city || "N/A"}</div>
                     </div>
+                    {/* Guest QR: permanent QR for this photographer's T-shirt (right side of the profile row) */}
+                    {id && GUEST_QR_API && (
+                        <div className="ed-qr">
+                            <img
+                                className="ed-qr-img"
+                                src={`${GUEST_QR_API}/api/guest-qr/qr/${id}`}
+                                alt="Guest QR"
+                            />
+                            <div className="ed-qr-name">{form.name || user?.name}</div>
+                            <div className="ed-qr-actions">
+                                <a
+                                    className="ed-btn-outline"
+                                    href={`${GUEST_QR_API}/api/guest-qr/qr/${id}?download=1`}
+                                >
+                                    Download QR
+                                </a>
+                            </div>
+                        </div>
+                    )}
                 </div>
             </section>
 

@@ -1,4 +1,6 @@
 export const BASE_URL = 'https://horaservices.com';
+// Guest QR (photographer T-shirt QR) uses the same backend as the rest of the dashboard.
+export const GUEST_QR_API = BASE_URL;
 export const IMAGE_BASE_URL = "https://horaservices.com/api/uploads";
 export const MEDIA_PROCESSING_BASE_URL = 'https://horaservices.com/media-api';
 export const GET_DECORATION_BY_NAME = '/api/Decoration/searchByName/';

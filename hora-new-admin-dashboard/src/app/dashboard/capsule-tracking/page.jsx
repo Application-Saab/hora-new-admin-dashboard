@@ -194,6 +194,7 @@ const Capsuletracking = () => {
                   <th>Total From Drive</th>
                   <th>Status</th>
                   <th>Total Registered users</th>
+                  <th>QR Scans (Total / Unique)</th>
                   <th>Zoom in Count</th>
                   <th>Face Counts</th>
                   <th>Face Recognition</th>
@@ -352,6 +353,8 @@ const Capsuletracking = () => {
                               </span>
                             </td>
                             <td>{order?.counts?.totalViews || 0}</td>
+                            {/* Guest QR: scans of the photographer QR for this event (total / distinct devices) */}
+                            <td>{order?.guestQrScans || 0} / {order?.guestQrUniqueScans || 0}</td>
                             <td>{order?.zoomInCount || 0}</td>
                             <td>{order?.counts?.totalPersonCount || 0}</td>
                             <td>{order?.counts?.faceRecognitionCount || 0}</td>
