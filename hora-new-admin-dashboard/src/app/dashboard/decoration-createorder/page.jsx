@@ -1110,6 +1110,10 @@ ${inclusionText}
                   <option value="Delhi">Delhi</option>
                   <option value="Mumbai">Mumbai</option>
                   <option value="Hyderabad">Hyderabad</option>
+                  <option value="Lucknow">Lucknow</option>
+                  <option value="Kanpur">Kanpur</option>
+                  <option value="Pune">Pune</option>
+                  <option value="Kolkata">Kolkata</option>
                 </select>
                 {formErrors.city && (
                   <p style={{ color: "red", marginTop: "5px" }}>
