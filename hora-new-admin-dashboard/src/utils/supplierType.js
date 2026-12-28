@@ -1,12 +1,12 @@
 export const supplierType = [
-  { label: "Decorator", value: "decorator" },
-  { label: "Photography", value: "photography" },
-  { label: "Chef", value: "chef" },
-  { label: "Waiter", value: "waiter" },
-  { label: "Bar Tender", value: "bar_tender" },
-  { label: "Cleaner", value: "cleaner" },
-  { label: "Food Delivery", value: "food_delivery" },
-  { label: "Live Catering", value: "live_catering" },
-  { label: "Magician", value: "magician" },
-  { label: "Tattoo Artist", value: "tattoo_artist" }
+  { label: "Decorator", value: "Decorator" },
+  { label: "Photography", value: "Photography" },
+  { label: "Chef", value: "Chef" },
+  { label: "Waiter", value: "Waiter" },
+  { label: "Bar Tender", value: "Bar_tender" },
+  { label: "Cleaner", value: "Cleaner" },
+  { label: "Food Delivery", value: "Food_delivery" },
+  { label: "Live Catering", value: "Live_catering" },
+  { label: "Magician", value: "Magician" },
+  { label: "Tattoo Artist", value: "Tattoo_artist" }
 ];

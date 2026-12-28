@@ -1,9 +1,10 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import axios from "axios";
 import getOrderType from "../../../utils/getOrderType";
 import { ADMIN_ORDER_LIST, BASE_URL } from "../../../utils/apiconstant";
 import "./stats.css";
+import { getCities } from "../../../services/cities";
 
 const CityOrdersSummary = () => {
   const [allOrders, setAllOrders] = useState([]);
@@ -14,7 +15,21 @@ const CityOrdersSummary = () => {
   const [showTable, setShowTable] = useState(false);
   const [selectedKey, setSelectedKey] = useState("");
 
-  const targetCities = ["Delhi", "Mumbai", "Bangalore", "Hyderabad"];
+    const [cities, setCities] = useState([]);
+  
+    useEffect(() => {
+      const fetchCities = async () => {
+        try {
+          const data = await getCities();
+          setCities(data);
+        } catch (error) {
+          console.error(error);
+        }
+      };
+  
+      fetchCities();
+    }, []);
+  
 
   const handleDropdownChange = (e) => {
     const key = e.target.value;
@@ -56,7 +71,7 @@ const CityOrdersSummary = () => {
 
     // If type is "all", fetch all data without category filter
     if (type === "all") {
-      const fetchPromises = targetCities.map(city =>
+      const fetchPromises = cities.map(city =>
         fetchData(city, startDate, endDate, null) 
       );
 
@@ -71,7 +86,7 @@ const CityOrdersSummary = () => {
     }
 
     // For types 6, 7, and 10, all will get categoryNumber=6 for Google Sheets
-    const fetchPromises = targetCities.map(city =>
+    const fetchPromises = cities.map(city =>
       fetchData(city, startDate, endDate, type)
     );
 
@@ -227,7 +242,7 @@ const CityOrdersSummary = () => {
     const filteredOrders = getFilteredOrders();
 
     const citySummary = {};
-    targetCities.forEach((city) => {
+    cities.forEach((city) => {
       citySummary[city] = {
         orderCount: 0,
         totalAmount: 0,
@@ -247,7 +262,7 @@ const CityOrdersSummary = () => {
       let city = order?.order_locality?.trim() || "";
       if (city.toLowerCase() === "hyderbad") city = "Hyderabad";
 
-      if (!targetCities.includes(city)) return;
+      if (!cities.includes(city)) return;
 
       citySummary[city].orderCount += 1;
 
@@ -266,7 +281,7 @@ const CityOrdersSummary = () => {
       totalOrderAmount += totalOrderAmount;
     });
 
-    targetCities.forEach((city) => {
+    cities.forEach((city) => {
       totalMarketingCost += citySummary[city].marketingCost;
     });
 
@@ -376,7 +391,7 @@ const CityOrdersSummary = () => {
               </tr>
             </thead>
             <tbody>
-              {targetCities.map((city) => {
+              {cities.map((city) => {
                 const data = citySummary[city] || {
                   orderCount: 0,
                   totalAmount: 0,

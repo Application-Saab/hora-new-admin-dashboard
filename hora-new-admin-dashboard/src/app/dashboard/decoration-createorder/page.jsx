@@ -19,6 +19,7 @@ import { eventList } from "../../../constants/eventList";
 import { formatDate } from "../../../utils/formateDate";
 import { getPrimaryProductMedia } from "../../../utils/productMediaHelper";
 import ProductMediaPreview from "../../component/ProductMediaPreview";
+import { getCities } from "@/services/cities";
 
 const getProductImageUrl = (product) => {
   const fileName = product?.featured_images?.[0]?.fileName;
@@ -90,6 +91,22 @@ const AddDecOrder = () => {
   const [productSuggestions, setProductSuggestions] = useState([]);
   const [showProductDropdown, setShowProductDropdown] = useState(false);
   const [isProductSelected, setIsProductSelected] = useState(false);
+
+  const [cities, setCities] = useState([]);
+
+  useEffect(() => {
+    const fetchCities = async () => {
+      try {
+        const data = await getCities();
+        setCities(data);
+      } catch (error) {
+        console.error(error);
+      }
+    };
+
+    fetchCities();
+  }, []);
+
 
   const createWonderlandEvent = async (orderId) => {
     try {
@@ -1106,14 +1123,11 @@ ${inclusionText}
                   <option value="" style={{ color: "#aaa" }}>
                     Select City
                   </option>
-                  <option value="Bangalore">Bangalore</option>
-                  <option value="Delhi">Delhi</option>
-                  <option value="Mumbai">Mumbai</option>
-                  <option value="Hyderabad">Hyderabad</option>
-                  <option value="Lucknow">Lucknow</option>
-                  <option value="Kanpur">Kanpur</option>
-                  <option value="Pune">Pune</option>
-                  <option value="Kolkata">Kolkata</option>
+                  {cities.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
                 </select>
                 {formErrors.city && (
                   <p style={{ color: "red", marginTop: "5px" }}>

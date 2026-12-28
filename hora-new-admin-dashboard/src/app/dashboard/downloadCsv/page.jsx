@@ -1,7 +1,8 @@
 "use client";
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import getOrderType from "../../../utils/getOrderType";
 import { BASE_URL } from "@/utils/apiconstant";
+import { getCities } from "@/services/cities";
 // import './ReportDownloader.css';
 
 // --- Helpers ---
@@ -148,6 +149,22 @@ const ReportDownloader = () => {
     orderType: "All",
   });
   const [open, setOpen] = useState(false);
+
+  const [cities, setCities] = useState([]);
+
+  useEffect(() => {
+    const fetchCities = async () => {
+      try {
+        const data = await getCities();
+        setCities(data);
+      } catch (error) {
+        console.error(error);
+      }
+    };
+
+    fetchCities();
+  }, []);
+
   const toggle = useCallback(() => setOpen((o) => !o), []);
   const handleChange = (e) =>
     setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
@@ -225,10 +242,7 @@ const ReportDownloader = () => {
                   onChange={handleChange}
                   options={[
                     "All",
-                    "Delhi",
-                    "Mumbai",
-                    "Hyderabad",
-                    "Bangalore",
+                    ...cities,
                   ].map((v) => ({ value: v, label: v }))}
                 />
                 <SelectInput

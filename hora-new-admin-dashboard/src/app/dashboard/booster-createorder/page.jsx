@@ -18,6 +18,7 @@ import { pincodes } from "../../../utils/pincodes.js";
 import SearchWithDropDown from "../../component/SearchWithDropDown";
 import { eventList } from "../../../constants/eventList";
 import { formatDate } from "../../../utils/formateDate";
+import { getCities } from "../../../services/cities.js";
 
 const AddDecOrder = () => {
   const [dishName, setDishName] = useState("");
@@ -76,6 +77,21 @@ const AddDecOrder = () => {
     fromInternational: "NO",
     orderId: "",
   });
+
+  const [cities, setCities] = useState([]);
+
+  useEffect(() => {
+    const fetchCities = async () => {
+      try {
+        const data = await getCities();
+        setCities(data);
+      } catch (error) {
+        console.error(error);
+      }
+    };
+
+    fetchCities();
+  }, []);
 
   const createWonderlandEvent = async (orderId) => {
     try {
@@ -748,14 +764,11 @@ Order Taken By: ${orderTakenBy}
                   <option value="" style={{ color: "#aaa" }}>
                     Select City
                   </option>
-                  <option value="Bangalore">Bangalore</option>
-                  <option value="Delhi">Delhi</option>
-                  <option value="Mumbai">Mumbai</option>
-                  <option value="Hyderabad">Hyderabad</option>
-                  <option value="Lucknow">Lucknow</option>
-                  <option value="Kanpur">Kanpur</option>
-                  <option value="Pune">Pune</option>
-                  <option value="Kolkata">Kolkata</option>
+                  {cities.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                    </option>
+                  ))}
                 </select>
 
                 {errors.city && (

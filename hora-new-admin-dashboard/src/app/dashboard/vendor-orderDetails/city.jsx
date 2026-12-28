@@ -2,12 +2,28 @@ import { useState, useEffect, useMemo } from "react";
 import axios from "axios";
 import { PieChart, Pie, Tooltip, Legend, Cell } from "recharts";
 import { BASE_URL } from "../../../utils/apiconstant";
+import { getCities } from "../../../services/cities";
 
 const COLORS = ["#0088FE", "#00C49F", "#FFBB28", "#FF8042", "#A52A2A"];
 
 const VendorCity = () => {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+    const [cities, setCities] = useState([]);
+  
+    useEffect(() => {
+      const fetchCities = async () => {
+        try {
+          const data = await getCities();
+          setCities(data);
+        } catch (error) {
+          console.error(error);
+        }
+      };
+  
+      fetchCities();
+    }, []);
+  
 
   const fetchOrders = async () => {
     try {
@@ -41,7 +57,6 @@ const VendorCity = () => {
       return [];
     }
 
-    const cities = ["Hyderabad", "Delhi", "Mumbai", "Bangalore"];
     let otherCount = 0;
 
     const cityCounts = orders.reduce((acc, order) => {

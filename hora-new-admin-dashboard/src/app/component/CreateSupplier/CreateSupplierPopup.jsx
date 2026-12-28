@@ -1,18 +1,42 @@
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import axios from "axios";
 import "./CreateSupplierPopup.css";
 import {supplierType} from "../../../utils/supplierType";
 import { BASE_URL } from "@/utils/apiconstant";
 import {updateSupplierDetailsApi} from './supplierDetails.js';
+import {getCities} from "../../../services/cities";
 
 const CreateSupplierPopup = ({ isOpen, onClose ,CustomerNumber}) => {
   const [fullName, setFullName] = useState("");
   // const [email, setEmail] = useState("");
   const [mobileNumber, setMobileNumber] = useState(CustomerNumber);
   const [orderType, setOrderType] = useState("Decorator");
-  const [city, setCity] = useState("delhi");
+  const [city, setCity] = useState("");
   const [loading, setLoading] = useState(false);
+  const [cities, setCities] = useState([]);
+
+  useEffect(() => {
+    const fetchCities = async () => {
+      try {
+        const data = await getCities();
+        setCities(data);
+      } catch (error) {
+        console.error(error);
+      }
+    };
+
+    fetchCities();
+  }, []);
+
+  const orderTypes = {
+    1: "Decoration",
+    2: "Chef",
+    6: "Food Delivery",
+    7: "Live Catering",
+    8: "Photography",
+    9: "Boosters",
+  };
 
   const handleCreate = async () => {
     setLoading(true);
@@ -33,10 +57,17 @@ const CreateSupplierPopup = ({ isOpen, onClose ,CustomerNumber}) => {
       return;
     }
 
+    const orderTypeId = Object.keys(orderTypes).find(
+      (key) => orderTypes[key] === orderType
+    );
+
     const supplierData = {
       name: fullName.trim(),
       phone: mobileNumber,
       role: "supplier",
+      city:city,
+      order_type: Number(orderTypeId),
+      job_profile: orderType,
     };
   
     console.log("Supplier Data:", supplierData); // Debugging
@@ -51,6 +82,8 @@ const CreateSupplierPopup = ({ isOpen, onClose ,CustomerNumber}) => {
       if (!response?.data?.error) {
       const newUserId = response?.data?.dataToSave?._id;
       const newToken = response?.data?.token;
+
+        onClose();
 
       await handleSubmitDetails(newUserId, newToken);
       } else {
@@ -140,10 +173,11 @@ const CreateSupplierPopup = ({ isOpen, onClose ,CustomerNumber}) => {
         <div className="popup-field">
           <label>City:</label>
             <select value={city} onChange={(e) => setCity(e.target.value)}>
-              <option value="delhi">Delhi</option>
-              <option value="mumbai">Mumbai</option>
-              <option value="bangalore">Bangalore</option>
-              <option value="hyderabad">Hyderabad</option>
+            {cities.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
             </select>
         </div>
         

@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import axios from "axios";
 import "tailwindcss/tailwind.css";
 import getOrderType from '../../../utils/getOrderType';
 import { ADMIN_ORDER_LIST, ADMIN_USER_LIST, BASE_URL } from "../../../utils/apiconstant";
+import { getCities } from "../../../services/cities";
 
 const AdminRatingsTable = () => {
   const [adminData, setAdminData] = useState([]);
@@ -13,6 +14,22 @@ const AdminRatingsTable = () => {
 
   
   const [selectedKey, setSelectedKey] = useState('');
+
+    const [cities, setCities] = useState([]);
+  
+    useEffect(() => {
+      const fetchCities = async () => {
+        try {
+          const data = await getCities();
+          setCities(data);
+        } catch (error) {
+          console.error(error);
+        }
+      };
+  
+      fetchCities();
+    }, []);
+  
 
   const handleDropdownChange = (e) => {
     const value = e.target.value;
@@ -173,10 +190,11 @@ const AdminRatingsTable = () => {
       <div className="mb-4">
         <select className="p-2 border rounded-md w-full mb-2" value={selectedCity} onChange={(e) => setSelectedCity(e.target.value)}>
           <option value="">All Cities</option>
-          <option value="Bangalore">Bangalore</option>
-          <option value="Hyderabad">Hyderabad</option>
-          <option value="Delhi">Delhi</option>
-          <option value="Mumbai">Mumbai</option>
+              {cities.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
         </select>
         <div className="flex space-x-4">
           <div className="w-full">
