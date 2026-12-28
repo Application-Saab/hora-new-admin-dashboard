@@ -783,3 +783,31 @@
     font-weight: 600;
     line-height: 1;
 }
+
+/* Guest QR block (Personal Details): right after the details (name, phone, ...), with some space in between */
+.ed-qr {
+    margin-left: 120px;
+    align-self: flex-start; /* top of the QR lines up with the Name row */
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+.ed-qr-img {
+    width: 96px;
+    height: 96px;
+    border: 1px solid #eee;
+    border-radius: 8px;
+    background: #fff;
+}
+.ed-qr-name { font-size: 13px; font-weight: 600; color: #333; text-align: center; max-width: 140px; word-break: break-word; }
+.ed-qr-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.ed-qr-actions a.ed-btn-outline { text-decoration: none; display: inline-flex; align-items: center; padding: 4px 10px; font-size: 12px; }
+
+@media (max-width: 600px) {
+    /* profile row is a column on phones: QR goes below the details */
+    .ed-qr {
+        margin-left: 0;
+        align-items: flex-start;
+    }
+}
