@@ -1392,6 +1392,7 @@ useEffect(() => {
                       <option value="pending">Pending + Not Acc.</option>
                       <option value="paid">Paid</option>
                       <option value="lostOrders">Lost Orders (by Supp.)</option>
+                      <option value="normalLostOrders">Lost Orders</option>
                     </select>
                   </span>
                 </th>
